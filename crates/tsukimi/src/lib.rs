@@ -63,18 +63,30 @@ pub fn run() -> gtk::glib::ExitCode {
 fn apply_saved_language() {
     let settings = gtk::gio::Settings::new(APP_ID);
     let lang = settings.string("app-language");
-    let language_env = match lang.as_str() {
-        "zh_CN" => Some("zh_CN:zh"),
-        "zh_Hant" => Some("zh_Hant:zh_TW:zh"),
-        "en" => Some("C"),
-        "ja" => Some("ja_JP:ja"),
-        _ => None,
+    let (language_env, preferred_locale) = match lang.as_str() {
+        "zh_CN" => (Some("zh_CN:zh"), Some("zh_CN.UTF-8")),
+        "zh_Hant" => (Some("zh_Hant:zh_TW:zh"), Some("zh_TW.UTF-8")),
+        "en" => (Some("C"), None),
+        "ja" => (Some("ja_JP:ja"), Some("ja_JP.UTF-8")),
+        _ => (None, None),
     };
 
     if let Some(value) = language_env {
         // SAFETY: Called on the main thread during startup before any worker threads are spawned.
         unsafe {
             env::set_var("LANGUAGE", value);
+            if preferred_locale.is_some() {
+                // GNU gettext ignores LANGUAGE when LC_ALL/LANG is C or POSIX.
+                let is_c_locale = |v: &str| {
+                    v.is_empty() || v == "C" || v == "POSIX" || v.starts_with("C.")
+                };
+                if env::var("LC_ALL").is_ok_and(|v| is_c_locale(&v)) {
+                    env::remove_var("LC_ALL");
+                }
+                if env::var("LANG").map(|v| is_c_locale(&v)).unwrap_or(true) {
+                    env::set_var("LANG", "en_US.UTF-8");
+                }
+            }
         }
     }
 }

@@ -52,6 +52,7 @@ jobs:
           python3 - << 'EOF'
           import pathlib, re
           src = pathlib.Path("flatpak/moe.tsuna.tsukimi.yml").read_text()
+          src = src.replace('id: moe.tsuna.tsukimi', 'id: moe.tsuna.tsukimi\nseparate-locales: false', 1)
           src = src.replace('runtime-version: "47"', 'runtime-version: "50"')
           src = src.replace('version: "24.08"', 'version: "25.08"')
           src = src.replace('llvm18', 'llvm20')
@@ -114,6 +115,7 @@ jobs:
       - name: Build Flatpak bundle
         run: |
           flatpak-builder --user --force-clean --disable-rofiles-fuse --repo=flatpak-repo build-flatpak flatpak/moe.tsuna.tsukimi.ci.yml
+          test -f build-flatpak/files/share/locale/zh_CN/LC_MESSAGES/tsukimi.mo
           flatpak build-bundle flatpak-repo tsukimi-x86_64.flatpak moe.tsuna.tsukimi
 
       - name: Upload Flatpak bundle
