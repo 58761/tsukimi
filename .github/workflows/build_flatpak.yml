@@ -43,6 +43,7 @@ jobs:
         run: |
           mkdir -p .cargo cargo
           cargo vendor --locked vendor > .cargo/config.toml
+          sed -i 's|directory = "vendor"|directory = "/run/build/tsukimi/vendor"|g' .cargo/config.toml
           cp .cargo/config.toml cargo/config.toml
           git clone --depth 1 https://github.com/flathub/shared-modules.git flatpak/shared-modules
 
@@ -54,6 +55,14 @@ jobs:
           src = src.replace('runtime-version: "47"', 'runtime-version: "50"')
           src = src.replace('version: "24.08"', 'version: "25.08"')
           src = src.replace('llvm18', 'llvm20')
+          src = src.replace(
+              '            - name: glslang\n              buildsystem: cmake-ninja',
+              '            - name: glslang\n              buildsystem: cmake-ninja\n              build-options:\n                cxxflags: "-include cstdint -include stdint.h"',
+          )
+          src = src.replace(
+              '              - name: glslang\n                buildsystem: cmake-ninja',
+              '              - name: glslang\n                buildsystem: cmake-ninja\n                build-options:\n                  cxxflags: "-include cstdint -include stdint.h"',
+          )
           old_block = re.search(
               r'    sources:\n.*?(?=    modules:)',
               src,
