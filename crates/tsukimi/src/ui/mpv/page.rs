@@ -462,9 +462,8 @@ impl MPVPage {
     }
 
     fn danmaku_search_title(item: &TuItem) -> String {
-        item.season_name()
+        item.series_name()
             .filter(|name| !name.trim().is_empty())
-            .or_else(|| item.series_name().filter(|name| !name.trim().is_empty()))
             .unwrap_or_else(|| item.name())
     }
 

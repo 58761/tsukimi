@@ -269,4 +269,33 @@ mod tests {
         assert!((heatmap[1] - 1.0).abs() < 1e-4);
         assert!(heatmap[9] > 0.0 && heatmap[9] < 1.0);
     }
+
+    #[test]
+    fn deserializes_minimal_third_party_dandan_json() {
+        let json = r#"{
+            "animes": [
+                {
+                    "animeId": "1001",
+                    "animeTitle": "测试剧集",
+                    "type": "电视剧",
+                    "episodes": [
+                        {
+                            "episodeId": 9001,
+                            "episodeTitle": "第2集",
+                            "url": "https://example.com/2"
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let parsed: dandanapi_client::SearchEpisodesResponse =
+            serde_json::from_str(json).expect("should parse minimal third-party response");
+        let animes = parsed.animes.unwrap();
+        assert_eq!(animes.len(), 1);
+        assert_eq!(animes[0].anime_id, Some(1001));
+        assert_eq!(
+            animes[0].episodes.as_ref().unwrap()[0].episode_id,
+            Some(9001)
+        );
+    }
 }

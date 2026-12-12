@@ -1,8 +1,45 @@
 use serde::{
     Deserialize,
+    Deserializer,
     Serialize,
 };
 use std::collections::HashMap;
+
+fn deserialize_opt_i64_lenient<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match val {
+        Some(serde_json::Value::Number(n)) => n.as_i64().or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
+        Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    })
+}
+
+fn deserialize_opt_i32_lenient<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match val {
+        Some(serde_json::Value::Number(n)) => n.as_i64().and_then(|v| i32::try_from(v).ok()),
+        Some(serde_json::Value::String(s)) => s.trim().parse::<i32>().ok(),
+        _ => None,
+    })
+}
+
+fn deserialize_opt_f32_lenient<'de, D>(deserializer: D) -> Result<Option<f32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(match val {
+        Some(serde_json::Value::Number(n)) => n.as_f64().map(|v| v as f32),
+        Some(serde_json::Value::String(s)) => s.trim().parse::<f32>().ok(),
+        _ => None,
+    })
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BangumiListResponse {
     #[serde(flatten)]
@@ -43,10 +80,11 @@ pub struct BangumiIntro {
     #[doc = "番剧综合评分（综合多个来源的评分求出的加权平均值，0-10分）"]
     pub rating: Option<f32>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ResponseBase {
     #[doc = "错误代码，0表示没有发生错误，非0表示有错误，详细信息会包含在errorMessage属性中"]
-    #[serde(rename = "errorCode")]
+    #[serde(rename = "errorCode", deserialize_with = "deserialize_opt_i32_lenient")]
     pub error_code: Option<i32>,
     #[doc = "接口是否调用成功"]
     pub success: Option<bool>,
@@ -228,12 +266,12 @@ pub enum AnimeType {
     Jpmovie,
     #[serde(rename = "jpdrama")]
     Jpdrama,
-    #[serde(rename = "unknown")]
-    Unknown,
     #[serde(rename = "tmdbtv")]
     Tmdbtv,
     #[serde(rename = "tmdbmovie")]
     Tmdbmovie,
+    #[serde(other)]
+    Unknown,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BangumiTitle {
@@ -356,16 +394,20 @@ pub struct BangumiComment {
     pub updated_time: Option<String>,
 }
 #[doc = "弹幕列表"]
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CommentResponseV2 {
     #[doc = "弹幕数量"]
+    #[serde(deserialize_with = "deserialize_opt_i32_lenient")]
     pub count: Option<i32>,
     #[doc = "弹幕列表"]
     pub comments: Option<Vec<CommentData>>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CommentData {
     #[doc = "弹幕ID"]
+    #[serde(deserialize_with = "deserialize_opt_i64_lenient")]
     pub cid: Option<i64>,
     #[doc = "弹幕参数（出现时间,模式,颜色,用户ID）"]
     pub p: Option<String>,
@@ -809,17 +851,19 @@ pub struct FindMyIdRequestV2 {
     #[doc = "通过参数计算得到的32位MD5值，不区分大小写。计算方法请参考接口说明。"]
     pub hash: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SearchAnimeResponse {
     #[serde(flatten)]
     pub response_base: ResponseBase,
     #[doc = "作品列表"]
     pub animes: Option<Vec<SearchAnimeDetails>>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SearchAnimeDetails {
     #[doc = "作品ID"]
-    #[serde(rename = "animeId")]
+    #[serde(rename = "animeId", deserialize_with = "deserialize_opt_i64_lenient")]
     pub anime_id: Option<i64>,
     #[doc = "作品ID（新）"]
     #[serde(rename = "bangumiId")]
@@ -839,15 +883,17 @@ pub struct SearchAnimeDetails {
     #[serde(rename = "startDate")]
     pub start_date: Option<String>,
     #[doc = "剧集总数"]
-    #[serde(rename = "episodeCount")]
+    #[serde(rename = "episodeCount", deserialize_with = "deserialize_opt_i32_lenient")]
     pub episode_count: Option<i32>,
     #[doc = "此作品的综合评分（0-10）"]
+    #[serde(deserialize_with = "deserialize_opt_f32_lenient")]
     pub rating: Option<f32>,
     #[doc = "当前用户是否已关注此作品"]
     #[serde(rename = "isFavorited")]
     pub is_favorited: Option<bool>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SearchEpisodesResponse {
     #[serde(flatten)]
     pub response_base: ResponseBase,
@@ -857,10 +903,11 @@ pub struct SearchEpisodesResponse {
     #[doc = "搜索结果（作品信息）列表"]
     pub animes: Option<Vec<SearchEpisodesAnime>>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SearchEpisodesAnime {
     #[doc = "作品编号"]
-    #[serde(rename = "animeId")]
+    #[serde(rename = "animeId", deserialize_with = "deserialize_opt_i64_lenient")]
     pub anime_id: Option<i64>,
     #[doc = "作品标题"]
     #[serde(rename = "animeTitle")]
@@ -873,10 +920,11 @@ pub struct SearchEpisodesAnime {
     #[doc = "此作品的剧集列表"]
     pub episodes: Option<Vec<SearchEpisodeDetails>>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SearchEpisodeDetails {
     #[doc = "剧集ID（弹幕库编号）"]
-    #[serde(rename = "episodeId")]
+    #[serde(rename = "episodeId", deserialize_with = "deserialize_opt_i64_lenient")]
     pub episode_id: Option<i64>,
     #[doc = "剧集标题"]
     #[serde(rename = "episodeTitle")]

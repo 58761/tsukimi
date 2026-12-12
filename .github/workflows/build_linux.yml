@@ -63,7 +63,8 @@ jobs:
             test_select_subtitle_stream_matches_stream_index_not_vec_position \
             converts_dandanplay_comment_parameters \
             filters_blacklist_words_and_merges_duplicates \
-            computes_normalized_danmaku_heatmap
+            computes_normalized_danmaku_heatmap \
+            deserializes_minimal_third_party_dandan_json
 
       - name: Build tsukimi for ${{ matrix.platform }}
         run: |
