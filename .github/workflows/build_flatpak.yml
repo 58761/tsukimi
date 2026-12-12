@@ -72,6 +72,10 @@ jobs:
               '',
           )
           src = src.replace(
+              '                tag: v7.349.0',
+              '                tag: v7.349.0\n              - type: shell\n                commands:\n                  - sed -i "s/ET.parse(xmlfile)/ET.parse(xmlfile).getroot()/g" src/vulkan/utils_gen.py',
+          )
+          src = src.replace(
               '            - name: glslang\n              buildsystem: cmake-ninja',
               '            - name: glslang\n              buildsystem: cmake-ninja\n              build-options:\n                cxxflags: "-include cstdint -include stdint.h"',
           )
