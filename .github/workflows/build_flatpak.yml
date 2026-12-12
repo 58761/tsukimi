@@ -60,6 +60,10 @@ jobs:
               '  append-path: "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin"\n  cflags: "-std=gnu17"',
           )
           src = src.replace(
+              '  env:\n',
+              '  env:\n    CMAKE_POLICY_VERSION_MINIMUM: "3.5"\n',
+          )
+          src = src.replace(
               '    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=/usr/lib/sdk/rust-stable/bin/mold"\n',
               '',
           )
