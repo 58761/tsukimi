@@ -187,9 +187,7 @@ pub(crate) fn compute_target_size(src_w: u32, src_h: u32, max_w: u32, max_h: u32
     (dst_w, dst_h)
 }
 
-pub(crate) fn downsample_bgra(
-    src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32,
-) -> Vec<u8> {
+pub(crate) fn downsample_bgra(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
     let mut dst = vec![0u8; (dst_w as usize) * (dst_h as usize) * 4];
     if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
         return dst;
@@ -228,12 +226,12 @@ pub(crate) fn downsample_bgra(
             let w10 = wx_inv * wy;
             let w11 = wx * wy;
 
-            for c in 0..4 {
+            for (c, out_px) in dst[out..out + 4].iter_mut().enumerate() {
                 let v = src[i00 + c] as f32 * w00
                     + src[i01 + c] as f32 * w01
                     + src[i10 + c] as f32 * w10
                     + src[i11 + c] as f32 * w11;
-                dst[out + c] = v.round().clamp(0.0, 255.0) as u8;
+                *out_px = v.round().clamp(0.0, 255.0) as u8;
             }
         }
     }

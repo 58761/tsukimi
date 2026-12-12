@@ -37,7 +37,7 @@ jobs:
             org.gnome.Platform//50 \
             org.gnome.Sdk//50 \
             org.freedesktop.Sdk.Extension.rust-stable//25.08 \
-            org.freedesktop.Sdk.Extension.llvm18//25.08
+            org.freedesktop.Sdk.Extension.llvm20//25.08
 
       - name: Vendor Rust dependencies
         run: |
@@ -51,6 +51,7 @@ jobs:
           src = pathlib.Path("flatpak/moe.tsuna.tsukimi.yml").read_text()
           src = src.replace('runtime-version: "47"', 'runtime-version: "50"')
           src = src.replace('version: "24.08"', 'version: "25.08"')
+          src = src.replace('llvm18', 'llvm20')
           old_block = re.search(
               r'    sources:\n.*?(?=    modules:)',
               src,
