@@ -56,6 +56,18 @@ jobs:
           src = src.replace('version: "24.08"', 'version: "25.08"')
           src = src.replace('llvm18', 'llvm20')
           src = src.replace(
+              '  append-path: "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin"',
+              '  append-path: "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin"\n  cflags: "-std=gnu17"',
+          )
+          src = src.replace(
+              '    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=/usr/lib/sdk/rust-stable/bin/mold"\n',
+              '',
+          )
+          src = src.replace(
+              '    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=/usr/lib/sdk/rust-stable/bin/mold"\n',
+              '',
+          )
+          src = src.replace(
               '            - name: glslang\n              buildsystem: cmake-ninja',
               '            - name: glslang\n              buildsystem: cmake-ninja\n              build-options:\n                cxxflags: "-include cstdint -include stdint.h"',
           )
