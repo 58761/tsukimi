@@ -1,0 +1,82 @@
+name: Flatpak
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "main"
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+
+jobs:
+  flatpak:
+    name: Build Flatpak (x86_64)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Setup Rust (for cargo vendor)
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          rustflags: ""
+
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils ca-certificates
+
+      - name: Add Flathub and install GNOME 50 SDK
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub \
+            org.gnome.Platform//50 \
+            org.gnome.Sdk//50 \
+            org.freedesktop.Sdk.Extension.rust-stable//25.08 \
+            org.freedesktop.Sdk.Extension.llvm18//25.08
+
+      - name: Vendor Rust dependencies
+        run: |
+          mkdir -p .cargo
+          cargo vendor --locked vendor > .cargo/config.toml
+
+      - name: Prepare Flatpak manifest for current repo
+        run: |
+          python3 - << 'EOF'
+          import pathlib, re
+          src = pathlib.Path("flatpak/moe.tsuna.tsukimi.yml").read_text()
+          src = src.replace('runtime-version: "47"', 'runtime-version: "50"')
+          src = src.replace('version: "24.08"', 'version: "25.08"')
+          old_block = re.search(
+              r'    sources:\n.*?(?=    modules:)',
+              src,
+              flags=re.DOTALL,
+          ).group(0)
+          new_block = (
+              '    sources:\n'
+              '      - type: dir\n'
+              '        path: ..\n'
+              '        skip:\n'
+              '          - .git\n'
+              '          - target\n'
+              '          - build-flatpak\n'
+          )
+          src = src.replace(old_block, new_block, 1)
+          pathlib.Path("flatpak/moe.tsuna.tsukimi.ci.yml").write_text(src)
+          EOF
+
+      - name: Build Flatpak bundle
+        run: |
+          flatpak-builder --user --force-clean --repo=flatpak-repo build-flatpak flatpak/moe.tsuna.tsukimi.ci.yml
+          flatpak build-bundle flatpak-repo tsukimi-x86_64.flatpak moe.tsuna.tsukimi
+
+      - name: Upload Flatpak bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: tsukimi-x86_64-flatpak
+          path: tsukimi-x86_64.flatpak
+          archive: false

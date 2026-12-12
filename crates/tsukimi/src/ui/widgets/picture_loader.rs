@@ -1,6 +1,19 @@
-use std::sync::LazyLock;
+use std::{
+    cell::RefCell,
+    collections::{
+        HashMap,
+        VecDeque,
+    },
+    sync::{
+        Arc,
+        LazyLock,
+    },
+};
 
-use super::image_paintable::paintable_from_file;
+use super::image_paintable::{
+    ImagePaintable,
+    paintable_from_file_bounded,
+};
 use crate::{
     client::picture_source::PictureSource,
     utils::{
@@ -24,13 +37,80 @@ use gtk::{
 };
 
 const IMAGE_LOAD_DELAY: std::time::Duration = std::time::Duration::from_millis(80);
+const TEXTURE_CACHE_MAX_BYTES: usize = 128 * 1024 * 1024;
+
 static IMAGE_LOAD_SEMAPHORE: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| {
     tokio::sync::Semaphore::new(
         std::thread::available_parallelism()
-            .map(|p| p.get())
-            .unwrap_or(4),
+            .map(|p| p.get().clamp(2, 4))
+            .unwrap_or(2),
     )
 });
+
+struct CachedTexture {
+    paintable: gdk::Paintable,
+    bytes: usize,
+}
+
+#[derive(Default)]
+struct TextureLruCache {
+    entries: HashMap<String, CachedTexture>,
+    order: VecDeque<String>,
+    total_bytes: usize,
+}
+
+impl TextureLruCache {
+    fn get(&mut self, key: &str) -> Option<gdk::Paintable> {
+        let paintable = self.entries.get(key)?.paintable.clone();
+        self.touch(key);
+        Some(paintable)
+    }
+
+    fn insert(&mut self, key: String, paintable: gdk::Paintable) {
+        let width = paintable.intrinsic_width().max(1) as usize;
+        let height = paintable.intrinsic_height().max(1) as usize;
+        let bytes = width.saturating_mul(height).saturating_mul(4);
+        if bytes > TEXTURE_CACHE_MAX_BYTES / 4 {
+            return;
+        }
+
+        if let Some(old) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+            self.order.retain(|k| k != &key);
+        }
+
+        while self.total_bytes + bytes > TEXTURE_CACHE_MAX_BYTES {
+            let Some(oldest_key) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.entries.remove(&oldest_key) {
+                self.total_bytes = self.total_bytes.saturating_sub(evicted.bytes);
+            }
+        }
+
+        self.total_bytes += bytes;
+        self.order.push_back(key.clone());
+        self.entries.insert(key, CachedTexture { paintable, bytes });
+    }
+
+    fn touch(&mut self, key: &str) {
+        if let Some(pos) = self.order.iter().position(|k| k == key) {
+            self.order.remove(pos);
+            self.order.push_back(key.to_string());
+        }
+    }
+}
+
+thread_local! {
+    static TEXTURE_CACHE: RefCell<TextureLruCache> = RefCell::new(TextureLruCache::default());
+}
+
+fn texture_cache_key(source: &PictureSource) -> String {
+    match source {
+        PictureSource::Url { url } => format!("url:{url}"),
+        _ => source.cache_key(),
+    }
+}
 
 #[derive(Clone)]
 struct LoadToken {
@@ -102,22 +182,38 @@ pub mod imp {
         fn constructed(&self) {
             self.parent_constructed();
 
-            // Wait until builder properties are applied before reading the image source
+            // Wait until builder properties are applied; actual loading waits for map().
             glib::idle_add_local_once(glib::clone!(
                 #[weak(rename_to = obj)]
                 self.obj(),
                 move || {
-                    obj.load_source(obj.image_source());
+                    if obj.is_mapped() {
+                        obj.ensure_loaded();
+                    }
                 }
             ));
         }
 
         fn dispose(&self) {
             self.obj().cancel_current_request();
+            self.picture.set_paintable(None::<&gdk::Paintable>);
         }
     }
 
-    impl WidgetImpl for PictureLoader {}
+    impl WidgetImpl for PictureLoader {
+        fn map(&self) {
+            self.parent_map();
+            self.obj().ensure_loaded();
+        }
+
+        fn unmap(&self) {
+            let obj = self.obj();
+            obj.cancel_current_request();
+            self.picture.set_paintable(None::<&gdk::Paintable>);
+            self.revealer.set_reveal_child(false);
+            self.parent_unmap();
+        }
+    }
     impl BinImpl for PictureLoader {}
 }
 
@@ -186,7 +282,25 @@ impl PictureLoader {
             }
             PictureSource::User { .. } => unreachable!(),
         }
-        self.load_source(source);
+        if self.is_mapped() {
+            self.load_source(source);
+        }
+    }
+
+    pub fn ensure_loaded(&self) {
+        let imp = self.imp();
+        if imp.picture.paintable().is_some() || imp.cancellable.borrow().is_some() {
+            return;
+        }
+        let source = self.image_source();
+        let has_source = match &source {
+            PictureSource::Item { id, .. } => !id.is_empty(),
+            PictureSource::Url { url } => !url.is_empty(),
+            PictureSource::User { id, .. } => !id.is_empty(),
+        };
+        if has_source {
+            self.load_source(source);
+        }
     }
 
     pub fn reset(&self) {
@@ -217,6 +331,12 @@ impl PictureLoader {
 
     fn load_source(&self, source: PictureSource) {
         let load_token = self.new_request();
+        let cache_key = texture_cache_key(&source);
+        if let Some(cached) = TEXTURE_CACHE.with(|cache| cache.borrow_mut().get(&cache_key)) {
+            self.show_paintable(&cached, &load_token);
+            return;
+        }
+
         let weak_self = self.downgrade();
         spawn(async move {
             let paintable = Self::load_paintable(load_token.clone(), source).await;
@@ -227,6 +347,11 @@ impl PictureLoader {
                 return;
             }
             if let Ok(paintable) = paintable {
+                if paintable.downcast_ref::<ImagePaintable>().is_none() {
+                    TEXTURE_CACHE.with(|cache| {
+                        cache.borrow_mut().insert(cache_key, paintable.clone());
+                    });
+                }
                 obj.show_paintable(&paintable, &load_token);
             } else {
                 obj.show_broken(&load_token);
@@ -267,16 +392,38 @@ impl PictureLoader {
             }
         }
 
-        let file = resolve_picture_file(source).await?;
+        let max_size = source.max_dimensions();
+        let cancel_notify = Arc::new(tokio::sync::Notify::new());
+        let cancel_notify_clone = cancel_notify.clone();
+        let cancel_handler = load_token.cancellable.connect_cancelled(move |_| {
+            cancel_notify_clone.notify_waiters();
+        });
+
+        let file_result = if load_token.is_cancelled() {
+            Err(anyhow::anyhow!("image load cancelled"))
+        } else {
+            tokio::select! {
+                res = resolve_picture_file(source) => res,
+                _ = cancel_notify.notified() => Err(anyhow::anyhow!("image load cancelled")),
+            }
+        };
+        if let Some(cancel_handler) = cancel_handler {
+            load_token.cancellable.disconnect_cancelled(cancel_handler);
+        }
+
+        let file = file_result?;
         if load_token.is_cancelled() {
             bail!("image load cancelled");
         }
-        Self::load_file(file, &load_token).await
+        Self::load_file(file, &load_token, max_size).await
     }
 
-    async fn load_file(file: gio::File, load_token: &LoadToken) -> Result<gdk::Paintable> {
+    async fn load_file(
+        file: gio::File, load_token: &LoadToken, max_size: (u32, u32),
+    ) -> Result<gdk::Paintable> {
         let _permit = IMAGE_LOAD_SEMAPHORE.acquire().await?;
-        paintable_from_file(file, Some(load_token.cancellable.clone())).await
+        paintable_from_file_bounded(file, Some(load_token.cancellable.clone()), Some(max_size))
+            .await
     }
 
     fn image_source(&self) -> PictureSource {

@@ -761,8 +761,11 @@ impl MPVPage {
                 imp.network_speed_label
                     .set_text(&gettext("Initializing..."));
 
-                let sub_stream_index = selected.as_ref().map(|s| s.sub_index);
-                let media_source_id = selected.as_ref().map(|s| s.media_source_id.clone());
+                let sub_stream_index = selected.as_ref().and_then(|s| s.sub_index);
+                let media_source_id = selected
+                    .as_ref()
+                    .map(|s| s.media_source_id.clone())
+                    .filter(|id| !id.is_empty());
                 let id_clone = id.to_owned();
                 let playback_info = match spawn_tokio(async move {
                     JELLYFIN_CLIENT
@@ -778,23 +781,12 @@ impl MPVPage {
                     }
                 };
 
-                let media_source =
-                    if let Some(video_stream_index) = selected.as_ref().map(|s| s.video_index) {
-                        playback_info.media_sources.get(video_stream_index as usize)
-                    } else {
-                        let video_version_list: Vec<_> = playback_info
-                            .media_sources
-                            .iter()
-                            .map(|media_source| media_source.name.to_owned())
-                            .collect();
-
-                        if let Some(matcher) = imp.video_version_matcher.borrow().as_ref() {
-                            make_video_version_choice_from_matcher(video_version_list, matcher)
-                                .and_then(|index| playback_info.media_sources.get(index))
-                        } else {
-                            playback_info.media_sources.first()
-                        }
-                    };
+                let matcher = imp.video_version_matcher.borrow().clone();
+                let media_source = select_media_source(
+                    &playback_info.media_sources,
+                    selected.as_ref(),
+                    matcher.as_deref(),
+                );
 
                 let Some(media_source) = media_source else {
                     obj.fail_playback(gettext("No media source found"));
@@ -814,25 +806,7 @@ impl MPVPage {
 
                 imp.back.replace(Some(back));
 
-                let media_stream =
-                    if let Some(sub_stream_index) = selected.as_ref().map(|s| s.sub_index) {
-                        media_source.media_streams.get(sub_stream_index as usize)
-                    } else {
-                        let sub_version_list: Vec<_> = media_source
-                            .media_streams
-                            .iter()
-                            .filter(|stream| stream.stream_type == "Subtitle")
-                            .map(|stream| {
-                                (
-                                    stream.index,
-                                    stream.display_title.to_owned().unwrap_or_default(),
-                                )
-                            })
-                            .collect();
-
-                        make_subtitle_version_choice(sub_version_list)
-                            .and_then(|index| media_source.media_streams.get(index.0 as usize))
-                    };
+                let media_stream = select_subtitle_stream(media_source, selected.as_ref());
 
                 if let Some(slang) = selected.map(|s| s.sub_lang) {
                     imp.video.set_slang(slang);
@@ -986,7 +960,8 @@ impl MPVPage {
 
         let url = media_source?
             .media_streams
-            .get(stream_index as usize)?
+            .iter()
+            .find(|stream| stream.index == stream_index)?
             .delivery_url
             .to_owned()?;
 
@@ -1946,6 +1921,63 @@ impl MPVPage {
     }
 }
 
+fn select_media_source<'a>(
+    media_sources: &'a [MediaSource], selected: Option<&SelectedVideoSubInfo>,
+    video_version_matcher: Option<&str>,
+) -> Option<&'a MediaSource> {
+    if let Some(selected) = selected {
+        return media_sources
+            .iter()
+            .find(|source| {
+                !selected.media_source_id.is_empty() && source.id == selected.media_source_id
+            })
+            .or_else(|| {
+                usize::try_from(selected.video_index)
+                    .ok()
+                    .and_then(|idx| media_sources.get(idx))
+            })
+            .or_else(|| media_sources.first());
+    }
+
+    if let Some(matcher) = video_version_matcher {
+        let video_version_list: Vec<_> = media_sources
+            .iter()
+            .map(|media_source| media_source.name.to_owned())
+            .collect();
+        return make_video_version_choice_from_matcher(video_version_list, matcher)
+            .and_then(|index| media_sources.get(index))
+            .or_else(|| media_sources.first());
+    }
+
+    media_sources.first()
+}
+
+fn select_subtitle_stream<'a>(
+    media_source: &'a MediaSource, selected: Option<&SelectedVideoSubInfo>,
+) -> Option<&'a MediaStream> {
+    if let Some(sub_stream_index) = selected.and_then(|s| s.sub_index) {
+        return media_source
+            .media_streams
+            .iter()
+            .find(|stream| stream.index == sub_stream_index);
+    }
+
+    let sub_version_list: Vec<_> = media_source
+        .media_streams
+        .iter()
+        .filter(|stream| stream.stream_type == "Subtitle")
+        .map(|stream| {
+            (
+                stream.index,
+                stream.display_title.to_owned().unwrap_or_default(),
+            )
+        })
+        .collect();
+
+    make_subtitle_version_choice(sub_version_list)
+        .and_then(|(index, _)| media_source.media_streams.iter().find(|s| s.index == index))
+}
+
 fn direct_play_url(source: &MediaSource, play_session_id: Option<&str>) -> Option<String> {
     let container = source.container.as_deref()?;
     JELLYFIN_CLIENT
@@ -1972,4 +2004,65 @@ fn media_source_url(
         return Some((path.to_owned(), fallback));
     }
     direct_play_url(source, play_session_id).map(|url| (url, None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_sources() -> Vec<MediaSource> {
+        serde_json::from_str(
+            r#"[
+                {
+                    "Id": "m01_1080p",
+                    "Name": "1080p.mkv",
+                    "Container": "mkv",
+                    "MediaStreams": [
+                        { "Type": "Video", "Index": 0, "IsExternal": false },
+                        { "Type": "Audio", "Index": 1, "IsExternal": false },
+                        { "Type": "Subtitle", "Index": 3, "DisplayTitle": "Chinese", "IsExternal": false }
+                    ]
+                },
+                {
+                    "Id": "m01_2160p",
+                    "Name": "2160p - WEB-DL EDR.mkv",
+                    "Container": "mkv",
+                    "MediaStreams": [
+                        { "Type": "Video", "Index": 0, "IsExternal": false },
+                        { "Type": "Audio", "Index": 1, "IsExternal": false },
+                        { "Type": "Audio", "Index": 2, "IsExternal": false },
+                        { "Type": "Subtitle", "Index": 5, "DisplayTitle": "English", "IsExternal": true, "DeliveryUrl": "/sub/5.srt" }
+                    ]
+                }
+            ]"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn test_select_media_source_prefers_id_even_if_index_is_zero() {
+        let sources = sample_sources();
+        let selected = SelectedVideoSubInfo {
+            sub_lang: "eng".to_string(),
+            sub_index: Some(5),
+            video_index: 0,
+            media_source_id: "m01_2160p".to_string(),
+        };
+        let chosen = select_media_source(&sources, Some(&selected), None).unwrap();
+        assert_eq!(chosen.id, "m01_2160p");
+    }
+
+    #[test]
+    fn test_select_subtitle_stream_matches_stream_index_not_vec_position() {
+        let sources = sample_sources();
+        let selected = SelectedVideoSubInfo {
+            sub_lang: "eng".to_string(),
+            sub_index: Some(5),
+            video_index: 1,
+            media_source_id: "m01_2160p".to_string(),
+        };
+        let sub = select_subtitle_stream(&sources[1], Some(&selected)).unwrap();
+        assert_eq!(sub.index, 5);
+        assert_eq!(sub.delivery_url.as_deref(), Some("/sub/5.srt"));
+    }
 }

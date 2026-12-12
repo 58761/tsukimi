@@ -201,13 +201,19 @@ pub mod imp {
         }
 
         fn dispose(&self) {
+            self.backdrop_cache.borrow_mut().take();
             if let Some(popover) = self.popover.borrow().as_ref() {
                 popover.unparent();
             };
         }
     }
 
-    impl WidgetImpl for TuListItem {}
+    impl WidgetImpl for TuListItem {
+        fn unmap(&self) {
+            self.backdrop_cache.borrow_mut().take();
+            self.parent_unmap();
+        }
+    }
 
     impl TuListItem {
         fn update_item_card_style(&self) {
@@ -489,6 +495,7 @@ impl TuListItem {
 
     pub fn unbind_item(&self) {
         let imp = self.imp();
+        imp.backdrop_cache.borrow_mut().take();
 
         if let Some(child) = imp.overlay.child() {
             super::picture_loader::PictureLoader::reset_in(&child);

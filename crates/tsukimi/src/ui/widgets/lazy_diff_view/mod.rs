@@ -43,7 +43,7 @@ const VERTICAL_MIN_CONTENT_HEIGHT: i32 = 240;
 const VIRTUAL_ROW_EXTENT: i32 = 84;
 const VIRTUAL_COLUMN_EXTENT: i32 = 186;
 const VIRTUAL_ROW_BUFFER: usize = 4;
-const VIRTUAL_RECYCLE_LIMIT: usize = 64;
+const VIRTUAL_RECYCLE_LIMIT: usize = 16;
 
 pub trait OnSameKey {
     fn on_same_key(&self, _widget: &Widget) {}
@@ -173,6 +173,11 @@ mod imp {
         }
 
         fn dispose(&self) {
+            self.rows.borrow_mut().clear();
+            self.removing_rows.borrow_mut().clear();
+            self.recycled_rows.borrow_mut().clear();
+            self.pending_items.borrow_mut().take();
+            self.items.borrow_mut().clear();
             if let Some(scroll) = self.scroll.borrow_mut().take() {
                 scroll.unparent();
             }
@@ -968,6 +973,14 @@ impl VirtualRow {
     }
 
     fn reset_for_reuse(&self) {
+        if let Some(tu_item) = self
+            .child
+            .downcast_ref::<crate::ui::widgets::tu_list_item::TuListItem>()
+        {
+            tu_item.unbind_item();
+        } else {
+            crate::ui::widgets::picture_loader::PictureLoader::reset_in(&self.child);
+        }
         self.container.set_sensitive(true);
         self.reset_animation_state();
     }

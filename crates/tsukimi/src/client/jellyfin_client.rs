@@ -7,12 +7,9 @@ use std::{
     time::Duration,
 };
 
-use crate::{
-    client::account::{
-        ServerType,
-        build_url,
-    },
-    ui::provider::tu_item::image_type::BACKDROP,
+use crate::client::account::{
+    ServerType,
+    build_url,
 };
 use anyhow::{
     Context,
@@ -143,6 +140,9 @@ impl Session {
 pub struct JellyfinClient {
     pub session: ArcSwap<Session>,
     pub semaphore: tokio::sync::Semaphore,
+    image_semaphore: tokio::sync::Semaphore,
+    in_flight_images: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
+    image_backoff_until: tokio::sync::Mutex<Option<tokio::time::Instant>>,
     pub client: Client,
     next_up_date_cache: Cache<NextUpDateKey, Option<DateTime<Utc>>>,
 }
@@ -205,9 +205,13 @@ fn generate_hash(s: &str) -> String {
 
 impl Default for JellyfinClient {
     fn default() -> Self {
+        let threads = SETTINGS.threads() as usize;
         Self {
             session: ArcSwap::from_pointee(Session::empty()),
-            semaphore: tokio::sync::Semaphore::new(SETTINGS.threads() as usize),
+            semaphore: tokio::sync::Semaphore::new(threads.max(1)),
+            image_semaphore: tokio::sync::Semaphore::new(threads.clamp(1, 6)),
+            in_flight_images: tokio::sync::Mutex::new(HashMap::new()),
+            image_backoff_until: tokio::sync::Mutex::new(None),
             client: ReqClient::build(),
             next_up_date_cache: Cache::builder()
                 .max_capacity(256)
@@ -653,14 +657,73 @@ impl JellyfinClient {
     }
 
     pub async fn get_image(&self, source: PictureSource) -> Result<PathBuf> {
+        const MAX_IMAGE_RETRIES: u32 = 3;
+
+        let cache_key = source.cache_key();
         let mut path = jellyfin_cache_path().await;
-        path.push(source.cache_key());
+        path.push(&cache_key);
 
         if tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
             return Ok(path);
         }
 
-        let (request_path, max_height, max_width, tag) = match source {
+        // Deduplicate concurrent fetches for the same image key.
+        loop {
+            let existing_notify = {
+                let mut map = self.in_flight_images.lock().await;
+                if let Some(notify) = map.get(&cache_key) {
+                    Some(notify.clone())
+                } else {
+                    map.insert(cache_key.clone(), Arc::new(tokio::sync::Notify::new()));
+                    None
+                }
+            };
+
+            if let Some(notify) = existing_notify {
+                notify.notified().await;
+                if tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
+                    return Ok(path);
+                }
+                continue;
+            }
+            break;
+        }
+
+        struct InFlightGuard<'a> {
+            client: &'a JellyfinClient,
+            key: String,
+        }
+        impl Drop for InFlightGuard<'_> {
+            fn drop(&mut self) {
+                if let Ok(mut map) = self.client.in_flight_images.try_lock()
+                    && let Some(notify) = map.remove(&self.key)
+                {
+                    notify.notify_waiters();
+                } else {
+                    let key = std::mem::take(&mut self.key);
+                    spawn_tokio_without_await(async move {
+                        let mut map = JELLYFIN_CLIENT.in_flight_images.lock().await;
+                        if let Some(notify) = map.remove(&key) {
+                            notify.notify_waiters();
+                        }
+                    });
+                }
+            }
+        }
+        let _in_flight_guard = InFlightGuard {
+            client: self,
+            key: cache_key,
+        };
+
+        if tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
+            return Ok(path);
+        }
+
+        let (max_w, max_h) = source.max_dimensions();
+        let max_width_str = max_w.to_string();
+        let max_height_str = max_h.to_string();
+
+        let (request_path, tag) = match source {
             PictureSource::Item {
                 id,
                 tag,
@@ -671,35 +734,83 @@ impl JellyfinClient {
                 if let Some(image_index) = image_index {
                     request_path.push_str(&format!("/{image_index}"));
                 }
-                let (max_height, max_width) = if image_type == BACKDROP {
-                    ("800", "1280")
-                } else {
-                    ("300", "300")
-                };
-                (request_path, max_height, max_width, tag)
+                (request_path, tag)
             }
-            PictureSource::User { id, tag } => {
-                (format!("Users/{id}/Images/Primary"), "50", "50", tag)
-            }
+            PictureSource::User { id, tag } => (format!("Users/{id}/Images/Primary"), tag),
             PictureSource::Url { .. } => unreachable!(),
         };
 
         let params = [
-            ("maxHeight", max_height),
-            ("maxWidth", max_width),
+            ("maxHeight", max_height_str.as_str()),
+            ("maxWidth", max_width_str.as_str()),
+            ("quality", "85"),
             ("tag", tag.as_str()),
         ];
-        let response = self.request_picture(&request_path, &params).await?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            bail!("Image not found");
+
+        for attempt in 0..=MAX_IMAGE_RETRIES {
+            let sleep_until = *self.image_backoff_until.lock().await;
+            if let Some(until) = sleep_until {
+                let now = tokio::time::Instant::now();
+                if until > now {
+                    tokio::time::sleep_until(until).await;
+                }
+            }
+
+            let permit = self.image_semaphore.acquire().await?;
+            let request = self.prepare_request(Method::GET, &request_path, &params)?;
+            let response = request
+                .send()
+                .await
+                .map_err(|e| anyhow!(e.to_user_facing()))?;
+
+            let status = response.status();
+            if status == reqwest::StatusCode::NOT_FOUND {
+                bail!("Image not found");
+            }
+            if (status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                || status == reqwest::StatusCode::SERVICE_UNAVAILABLE)
+                && attempt < MAX_IMAGE_RETRIES
+            {
+                let retry_after = response
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(parse_retry_after);
+                let backoff = compute_image_backoff(attempt, retry_after);
+                let next_allowed = tokio::time::Instant::now() + backoff;
+                {
+                    let mut guard = self.image_backoff_until.lock().await;
+                    if guard.is_none_or(|prev| next_allowed > prev) {
+                        *guard = Some(next_allowed);
+                    }
+                }
+                drop(permit);
+                warn!(
+                    "Image request rate-limited ({status}) for {request_path}, retrying in {backoff:?} (attempt {}/{MAX_IMAGE_RETRIES})",
+                    attempt + 1
+                );
+                tokio::time::sleep(backoff).await;
+                continue;
+            }
+
+            let response = response.error_for_status()?;
+            let bytes = response.bytes().await?;
+            drop(permit);
+
+            if bytes.is_empty() {
+                bail!("Image is empty");
+            }
+
+            let tmp_path = path.with_extension(format!("tmp-{}", Uuid::new_v4()));
+            tokio::fs::write(&tmp_path, bytes).await?;
+            if let Err(err) = tokio::fs::rename(&tmp_path, &path).await {
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                return Err(err.into());
+            }
+            return Ok(path);
         }
-        let response = response.error_for_status()?;
-        let bytes = response.bytes().await?;
-        if bytes.is_empty() {
-            bail!("Image is empty");
-        }
-        tokio::fs::write(&path, bytes).await?;
-        Ok(path)
+
+        bail!("Image request exhausted retries after rate limiting")
     }
 
     // Only support base64 encoded images
@@ -1576,6 +1687,21 @@ impl JellyfinClient {
     }
 }
 
+fn parse_retry_after(header_value: &str) -> Option<Duration> {
+    let trimmed = header_value.trim();
+    let secs = trimmed.parse::<u64>().ok()?;
+    Some(Duration::from_secs(secs.clamp(1, 30)))
+}
+
+fn compute_image_backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
+    if let Some(delay) = retry_after {
+        return delay.clamp(Duration::from_millis(200), Duration::from_secs(30));
+    }
+    let exp_ms = 500u64.saturating_mul(1u64 << attempt.min(4));
+    let jitter_ms = rand::random_range(0..=250);
+    Duration::from_millis((exp_ms + jitter_ms).min(10_000))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1638,6 +1764,27 @@ mod tests {
         };
 
         assert_eq!(url, "http://127.0.0.1");
+    }
+
+    #[test]
+    fn test_parse_retry_after_and_backoff() {
+        assert_eq!(parse_retry_after(" 5 "), Some(Duration::from_secs(5)));
+        assert_eq!(parse_retry_after("0"), Some(Duration::from_secs(1)));
+        assert_eq!(parse_retry_after("120"), Some(Duration::from_secs(30)));
+        assert_eq!(parse_retry_after("invalid"), None);
+
+        assert_eq!(
+            compute_image_backoff(0, Some(Duration::from_secs(3))),
+            Duration::from_secs(3)
+        );
+        assert_eq!(
+            compute_image_backoff(0, Some(Duration::from_millis(10))),
+            Duration::from_millis(200)
+        );
+        let b0 = compute_image_backoff(0, None);
+        assert!(b0 >= Duration::from_millis(500) && b0 <= Duration::from_millis(750));
+        let b2 = compute_image_backoff(2, None);
+        assert!(b2 >= Duration::from_millis(2000) && b2 <= Duration::from_millis(2250));
     }
 
     #[tokio::test]

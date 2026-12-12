@@ -205,6 +205,7 @@ pub(crate) mod imp {
 
         pub videoselection: gtk::SingleSelection,
         pub subselection: gtk::SingleSelection,
+        pub version_dropdown_handler: RefCell<Option<glib::SignalHandlerId>>,
 
         #[template_child]
         pub main_carousel: TemplateChild<adw::Carousel>,
@@ -723,7 +724,11 @@ impl ItemPage {
 
         let mut v_dl: Vec<String> = Vec::new();
 
-        namedropdown.connect_selected_item_notify(glib::clone!(
+        if let Some(handler_id) = imp.version_dropdown_handler.borrow_mut().take() {
+            namedropdown.disconnect(handler_id);
+        }
+
+        let handler_id = namedropdown.connect_selected_item_notify(glib::clone!(
             #[weak]
             imp,
             move |dropdown| {
@@ -744,8 +749,9 @@ impl ItemPage {
                         let mut lang_list = Vec::new();
                         for stream in &media.media_streams {
                             if stream.stream_type == "Subtitle" {
+                                let label = resolve_subtitle_label(stream);
                                 let Ok(dl) = DropdownListBuilder::default()
-                                    .line1(stream.display_title.to_owned())
+                                    .line1(Some(label.clone()))
                                     .line2(stream.title.to_owned())
                                     .sub_lang(stream.language.to_owned())
                                     .index(Some(stream.index))
@@ -754,8 +760,7 @@ impl ItemPage {
                                     continue;
                                 };
 
-                                lang_list
-                                    .push((stream.index, dl.line1.to_owned().unwrap_or_default()));
+                                lang_list.push((stream.index, label));
                                 objects.push(glib::BoxedAnyObject::new(dl));
                             }
                         }
@@ -767,14 +772,17 @@ impl ItemPage {
                 sstore.splice(0, sstore.n_items(), &objects);
                 if let Some(u) = subtitle_choice {
                     subdropdown.set_selected(u.1 as u32);
+                } else if !objects.is_empty() {
+                    subdropdown.set_selected(0);
                 }
 
                 imp.video_version_matcher.replace(dl.line1.to_owned());
             }
         ));
+        imp.version_dropdown_handler.replace(Some(handler_id));
 
         let mut objects = Vec::new();
-        for media in &playbackinfo.media_sources {
+        for (idx, media) in playbackinfo.media_sources.iter().enumerate() {
             let line2 = media
                 .bit_rate
                 .map(|bit_rate| format!("{:.2} Kbps", bit_rate as f64 / 1_000.0))
@@ -782,6 +790,7 @@ impl ItemPage {
             let Ok(dl) = DropdownListBuilder::default()
                 .line1(Some(media.name.to_owned()))
                 .line2(Some(line2))
+                .index(Some(idx as i64))
                 .id(Some(media.id.to_owned()))
                 .build()
             else {
@@ -1305,11 +1314,11 @@ impl ItemPage {
         let (sub_index, sub_lang) = sub_dl
             .map(|sub_dl| {
                 (
-                    sub_dl.index.unwrap_or_default(),
+                    sub_dl.index,
                     sub_dl.sub_lang.to_owned().unwrap_or_default(),
                 )
             })
-            .unwrap_or_default();
+            .unwrap_or((None, String::new()));
 
         let info = SelectedVideoSubInfo {
             sub_index,
@@ -1416,10 +1425,26 @@ pub fn dt(date: Option<chrono::DateTime<Utc>>) -> String {
     date.naive_local().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
+fn resolve_subtitle_label(stream: &crate::client::structs::MediaStream) -> String {
+    [
+        stream.display_title.as_deref(),
+        stream.title.as_deref(),
+        stream.display_language.as_deref(),
+        stream.language.as_deref(),
+        stream.codec.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|s| !s.is_empty())
+    .map(str::to_owned)
+    .unwrap_or_else(|| format!("Subtitle #{}", stream.index))
+}
+
 #[derive(Debug, Clone)]
 pub struct SelectedVideoSubInfo {
     pub sub_lang: String,
-    pub sub_index: i64,
+    pub sub_index: Option<i64>,
     pub video_index: i64,
     pub media_source_id: String,
 }
