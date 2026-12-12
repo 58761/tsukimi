@@ -28,7 +28,7 @@ jobs:
       - name: Install flatpak-builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils ca-certificates
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils ca-certificates appstream librsvg2-common
 
       - name: Add Flathub and install GNOME 50 SDK
         run: |
@@ -105,11 +105,15 @@ jobs:
           )
           src = src.replace(old_block, new_block, 1)
           pathlib.Path("flatpak/moe.tsuna.tsukimi.ci.yml").write_text(src)
+          metainfo = pathlib.Path("crates/tsukimi/resources/moe.tsuna.tsukimi.metainfo.xml.in")
+          metainfo_text = metainfo.read_text()
+          metainfo_text = re.sub(r'\s*<screenshots>.*?</screenshots>', '', metainfo_text, flags=re.DOTALL)
+          metainfo.write_text(metainfo_text)
           EOF
 
       - name: Build Flatpak bundle
         run: |
-          flatpak-builder --user --force-clean --repo=flatpak-repo build-flatpak flatpak/moe.tsuna.tsukimi.ci.yml
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --repo=flatpak-repo build-flatpak flatpak/moe.tsuna.tsukimi.ci.yml
           flatpak build-bundle flatpak-repo tsukimi-x86_64.flatpak moe.tsuna.tsukimi
 
       - name: Upload Flatpak bundle
