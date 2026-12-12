@@ -39,10 +39,12 @@ jobs:
             org.freedesktop.Sdk.Extension.rust-stable//25.08 \
             org.freedesktop.Sdk.Extension.llvm20//25.08
 
-      - name: Vendor Rust dependencies
+      - name: Vendor Rust dependencies and fetch shared-modules
         run: |
-          mkdir -p .cargo
+          mkdir -p .cargo cargo
           cargo vendor --locked vendor > .cargo/config.toml
+          cp .cargo/config.toml cargo/config.toml
+          git clone --depth 1 https://github.com/flathub/shared-modules.git flatpak/shared-modules
 
       - name: Prepare Flatpak manifest for current repo
         run: |
@@ -58,6 +60,8 @@ jobs:
               flags=re.DOTALL,
           ).group(0)
           new_block = (
+              '    config-opts:\n'
+              '      - -Dsandboxed-build=true\n'
               '    sources:\n'
               '      - type: dir\n'
               '        path: ..\n'
