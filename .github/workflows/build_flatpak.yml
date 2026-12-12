@@ -61,7 +61,11 @@ jobs:
           )
           src = src.replace(
               '  env:\n',
-              '  env:\n    CMAKE_POLICY_VERSION_MINIMUM: "3.5"\n',
+              '  env:\n    CMAKE_POLICY_VERSION_MINIMUM: "3.5"\n    PKG_CONFIG_PATH: "/app/lib/pkgconfig:/app/lib64/pkgconfig:/app/share/pkgconfig"\n',
+          )
+          src = src.replace(
+              '    RUSTFLAGS: "-L /app/lib"',
+              '    RUSTFLAGS: "-L /app/lib -L /app/lib64"',
           )
           src = src.replace(
               '    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=/usr/lib/sdk/rust-stable/bin/mold"\n',
