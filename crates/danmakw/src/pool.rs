@@ -50,6 +50,18 @@ mod imp {
         #[property(get, set = Self::set_shadow_offset, default_value = 1.0)]
         pub shadow_offset: Cell<f64>,
 
+        #[property(get, set = Self::set_scroll_max_rows, default_value = 5u32)]
+        pub scroll_max_rows: Cell<u32>,
+
+        #[property(get, set = Self::set_top_max_rows, default_value = 5u32)]
+        pub top_max_rows: Cell<u32>,
+
+        #[property(get, set = Self::set_bottom_max_rows, default_value = 3u32)]
+        pub bottom_max_rows: Cell<u32>,
+
+        #[property(get, set = Self::set_prevent_overlap, default_value = true)]
+        pub prevent_overlap: Cell<bool>,
+
         pub renderer: RefCell<DanmakwRenderer>,
         pub clock: RefCell<Option<DanmakuClock>>,
         pub tick_callback_id: RefCell<Option<TickCallbackId>>,
@@ -67,6 +79,10 @@ mod imp {
                 spacing_factor: Cell::new(1.2),
                 outline_px: Cell::new(1.0),
                 shadow_offset: Cell::new(1.0),
+                scroll_max_rows: Cell::new(5),
+                top_max_rows: Cell::new(5),
+                bottom_max_rows: Cell::new(3),
+                prevent_overlap: Cell::new(true),
                 renderer: Default::default(),
                 clock: Default::default(),
                 tick_callback_id: Default::default(),
@@ -177,6 +193,32 @@ mod imp {
         fn set_shadow_offset(&self, v: f64) {
             self.shadow_offset.set(v);
             self.renderer.borrow_mut().shadow_offset = v;
+        }
+
+        fn set_scroll_max_rows(&self, v: u32) {
+            self.scroll_max_rows.set(v);
+            let mut renderer = self.renderer.borrow_mut();
+            renderer.scroll_max_rows_override = Some(v as usize);
+            renderer.recompute_max_rows();
+        }
+
+        fn set_top_max_rows(&self, v: u32) {
+            self.top_max_rows.set(v);
+            let mut renderer = self.renderer.borrow_mut();
+            renderer.top_max_rows_override = Some(v as usize);
+            renderer.recompute_max_rows();
+        }
+
+        fn set_bottom_max_rows(&self, v: u32) {
+            self.bottom_max_rows.set(v);
+            let mut renderer = self.renderer.borrow_mut();
+            renderer.bottom_max_rows_override = Some(v as usize);
+            renderer.recompute_max_rows();
+        }
+
+        fn set_prevent_overlap(&self, v: bool) {
+            self.prevent_overlap.set(v);
+            self.renderer.borrow_mut().prevent_overlap = v;
         }
     }
 }

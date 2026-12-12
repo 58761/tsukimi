@@ -8,6 +8,11 @@ use crate::{
             SETTINGS,
             jellyfin_cache_path,
         },
+        mpv::danmaku_client::{
+            DanmakuApiSource,
+            load_api_sources,
+            save_api_sources,
+        },
         provider::descriptor::{
             Descriptor,
             DescriptorType,
@@ -64,6 +69,44 @@ mod imp {
         pub backgroundspinrow: TemplateChild<adw::SpinRow>,
         #[template_child]
         pub threadspinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub image_concurrency_spinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub app_language_comborow: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub danmaku_enabled_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub danmaku_heatmap_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub danmaku_remember_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub danmaku_ch_convert_comborow: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub danmaku_with_related_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub danmaku_scroll_rows_spinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub danmaku_top_rows_spinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub danmaku_bottom_rows_spinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub danmaku_font_size_spinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub danmaku_speed_spinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub danmaku_opacity_spinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub danmaku_merge_dup_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub danmaku_prevent_overlap_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub danmaku_blacklist_entryrow: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub danmaku_api_listbox: TemplateChild<gtk::ListBox>,
+        #[template_child]
+        pub danmaku_api_name_entry: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub danmaku_api_url_entry: TemplateChild<adw::EntryRow>,
         #[template_child]
         pub refresh_control: TemplateChild<adw::SwitchRow>,
         #[template_child]
@@ -206,6 +249,9 @@ mod imp {
             obj.set_pic();
             obj.set_color();
             obj.bind_settings();
+            obj.setup_language_and_concurrency_settings();
+            obj.setup_danmaku_settings();
+            obj.refresh_danmaku_api_sources();
             obj.refersh_descriptors();
         }
     }
@@ -781,6 +827,202 @@ impl AccountSettings {
             row.add_controller(drop_target);
 
             group.append(&row);
+        }
+    }
+
+    fn setup_language_and_concurrency_settings(&self) {
+        let imp = self.imp();
+
+        let current_lang = SETTINGS.app_language();
+        let selected_idx = match current_lang.as_str() {
+            "zh_CN" => 1,
+            "zh_Hant" => 2,
+            "en" => 3,
+            "ja" => 4,
+            _ => 0,
+        };
+        imp.app_language_comborow.set_selected(selected_idx);
+        imp.app_language_comborow.connect_selected_notify(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |combo| {
+                let code = match combo.selected() {
+                    1 => "zh_CN",
+                    2 => "zh_Hant",
+                    3 => "en",
+                    4 => "ja",
+                    _ => "",
+                };
+                if SETTINGS.app_language() != code {
+                    let _ = SETTINGS.set_app_language(code);
+                    obj.toast(gettext(
+                        "Language updated. Please restart Tsukimi to take effect.",
+                    ));
+                }
+            }
+        ));
+
+        imp.image_concurrency_spinrow
+            .set_value(f64::from(SETTINGS.image_concurrency().clamp(1, 12)));
+        imp.image_concurrency_spinrow
+            .connect_value_notify(|spin| {
+                let value = spin.value().round().clamp(1.0, 12.0) as i32;
+                let _ = SETTINGS.set_image_concurrency(value);
+                JELLYFIN_CLIENT.set_image_concurrency(value as usize);
+            });
+    }
+
+    fn setup_danmaku_settings(&self) {
+        let imp = self.imp();
+
+        SETTINGS.bind_mpv_danmaku_enabled(&imp.danmaku_enabled_switchrow.get(), "active");
+        SETTINGS.bind_mpv_danmaku_show_heatmap(&imp.danmaku_heatmap_switchrow.get(), "active");
+        SETTINGS.bind_mpv_danmaku_remember_manual(&imp.danmaku_remember_switchrow.get(), "active");
+        SETTINGS.bind_mpv_danmaku_with_related(&imp.danmaku_with_related_switchrow.get(), "active");
+        SETTINGS.bind_mpv_danmaku_scroll_max_rows(&imp.danmaku_scroll_rows_spinrow.get(), "value");
+        SETTINGS.bind_mpv_danmaku_top_max_rows(&imp.danmaku_top_rows_spinrow.get(), "value");
+        SETTINGS.bind_mpv_danmaku_bottom_max_rows(&imp.danmaku_bottom_rows_spinrow.get(), "value");
+        SETTINGS.bind_mpv_danmaku_font_size(&imp.danmaku_font_size_spinrow.get(), "value");
+        SETTINGS.bind_mpv_danmaku_speed_factor(&imp.danmaku_speed_spinrow.get(), "value");
+        SETTINGS.bind_mpv_danmaku_opacity(&imp.danmaku_opacity_spinrow.get(), "value");
+        SETTINGS.bind_mpv_danmaku_merge_duplicate(&imp.danmaku_merge_dup_switchrow.get(), "active");
+        SETTINGS.bind_mpv_danmaku_prevent_overlap(
+            &imp.danmaku_prevent_overlap_switchrow.get(),
+            "active",
+        );
+
+        let ch_convert = SETTINGS.mpv_danmaku_ch_convert().clamp(0, 2) as u32;
+        imp.danmaku_ch_convert_comborow.set_selected(ch_convert);
+        imp.danmaku_ch_convert_comborow
+            .connect_selected_notify(|combo| {
+                let _ = SETTINGS.set_mpv_danmaku_ch_convert(combo.selected().min(2) as i32);
+            });
+
+        imp.danmaku_blacklist_entryrow
+            .set_text(&SETTINGS.mpv_danmaku_blacklist_words());
+        imp.danmaku_blacklist_entryrow.connect_apply(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |entry| {
+                let _ = SETTINGS.set_mpv_danmaku_blacklist_words(entry.text().as_str());
+                obj.toast(gettext("Danmaku blacklist saved"));
+            }
+        ));
+    }
+
+    #[template_callback]
+    fn on_add_danmaku_api(&self) {
+        let imp = self.imp();
+        let name = imp.danmaku_api_name_entry.text().to_string();
+        let url = imp.danmaku_api_url_entry.text().trim().to_string();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            self.toast(gettext("API URL must start with http:// or https://"));
+            return;
+        }
+
+        let mut sources = load_api_sources();
+        sources.push(DanmakuApiSource::custom(name, url));
+        if let Err(err) = save_api_sources(&sources) {
+            self.toast(format!("{}: {err}", gettext("Failed to save API source")));
+            return;
+        }
+
+        imp.danmaku_api_name_entry.set_text("");
+        imp.danmaku_api_url_entry.set_text("");
+        self.refresh_danmaku_api_sources();
+        self.toast(gettext("Danmaku API added"));
+    }
+
+    fn refresh_danmaku_api_sources(&self) {
+        let listbox = self.imp().danmaku_api_listbox.get();
+        while let Some(child) = listbox.first_child() {
+            listbox.remove(&child);
+        }
+
+        let sources = load_api_sources();
+        let total = sources.len();
+        for (index, source) in sources.into_iter().enumerate() {
+            let row = adw::ActionRow::builder()
+                .title(&source.name)
+                .subtitle(&source.base_url)
+                .build();
+
+            let enable_switch = gtk::Switch::builder()
+                .active(source.enabled)
+                .valign(gtk::Align::Center)
+                .build();
+            enable_switch.connect_active_notify(move |sw| {
+                let mut list = load_api_sources();
+                if let Some(item) = list.get_mut(index) {
+                    item.enabled = sw.is_active();
+                    let _ = save_api_sources(&list);
+                }
+            });
+            row.add_suffix(&enable_switch);
+
+            let up_btn = gtk::Button::builder()
+                .icon_name("go-up-symbolic")
+                .valign(gtk::Align::Center)
+                .sensitive(index > 0)
+                .build();
+            up_btn.add_css_class("flat");
+            up_btn.connect_clicked(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_| {
+                    let mut list = load_api_sources();
+                    if index > 0 && index < list.len() {
+                        list.swap(index - 1, index);
+                        let _ = save_api_sources(&list);
+                        obj.refresh_danmaku_api_sources();
+                    }
+                }
+            ));
+            row.add_suffix(&up_btn);
+
+            let down_btn = gtk::Button::builder()
+                .icon_name("go-down-symbolic")
+                .valign(gtk::Align::Center)
+                .sensitive(index + 1 < total)
+                .build();
+            down_btn.add_css_class("flat");
+            down_btn.connect_clicked(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_| {
+                    let mut list = load_api_sources();
+                    if index + 1 < list.len() {
+                        list.swap(index, index + 1);
+                        let _ = save_api_sources(&list);
+                        obj.refresh_danmaku_api_sources();
+                    }
+                }
+            ));
+            row.add_suffix(&down_btn);
+
+            if !source.is_official {
+                let del_btn = gtk::Button::builder()
+                    .icon_name("user-trash-symbolic")
+                    .valign(gtk::Align::Center)
+                    .build();
+                del_btn.add_css_class("flat");
+                del_btn.add_css_class("destructive-action");
+                del_btn.connect_clicked(glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_| {
+                        let mut list = load_api_sources();
+                        if index < list.len() {
+                            list.remove(index);
+                            let _ = save_api_sources(&list);
+                            obj.refresh_danmaku_api_sources();
+                        }
+                    }
+                ));
+                row.add_suffix(&del_btn);
+            }
+
+            listbox.append(&row);
         }
     }
 }

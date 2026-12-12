@@ -98,6 +98,10 @@ pub struct DanmakwRenderer {
 
     pub scroll_danmaku: Vec<ScrollingDanmaku>,
     pub scroll_max_rows: usize,
+    pub scroll_max_rows_override: Option<usize>,
+    pub top_max_rows_override: Option<usize>,
+    pub bottom_max_rows_override: Option<usize>,
+    pub prevent_overlap: bool,
 
     pub top_center_danmaku: Vec<CenterDanmaku>,
     pub bottom_center_danmaku: Vec<CenterDanmaku>,
@@ -156,6 +160,10 @@ impl DanmakwRenderer {
             top_center_danmaku: Vec::new(),
             bottom_center_danmaku: Vec::new(),
             scroll_max_rows,
+            scroll_max_rows_override: Some(5),
+            top_max_rows_override: Some(5),
+            bottom_max_rows_override: Some(3),
+            prevent_overlap: true,
             line_height,
             top_padding,
             scale_factor: 1.0,
@@ -182,12 +190,29 @@ impl DanmakwRenderer {
         let total_rows = ((self.screen_height - self.top_padding) / self.line_height) as usize;
         let total_rows = total_rows.max(1);
 
-        let scroll = ((total_rows as f32 * self.intensity.row_fraction()) as usize).max(1);
-        let center = (scroll / 5).max(1);
+        let auto_scroll = ((total_rows as f32 * self.intensity.row_fraction()) as usize).max(1);
+        let auto_center = (auto_scroll / 5).max(1);
+
+        let scroll = self
+            .scroll_max_rows_override
+            .map(|v| v.min(total_rows))
+            .unwrap_or(auto_scroll);
+        let top = self
+            .top_max_rows_override
+            .map(|v| v.min(total_rows))
+            .unwrap_or(auto_center);
+        let bottom = self
+            .bottom_max_rows_override
+            .map(|v| v.min(total_rows))
+            .unwrap_or(auto_center);
 
         self.scroll_max_rows = scroll;
-        self.top_center_tracker.resize(center);
-        self.bottom_center_tracker.resize(center);
+        self.top_center_tracker.resize(top);
+        self.bottom_center_tracker.resize(bottom);
+    }
+
+    fn allows_overlay(&self) -> bool {
+        !self.prevent_overlap || self.intensity.allows_overlay()
     }
 
     fn scroll_row_is_free(
@@ -217,6 +242,9 @@ impl DanmakwRenderer {
     fn add_scroll_danmaku(
         &mut self, visual: DanmakuVisual, text_width: f32, width: f32, danmaku: Danmaku,
     ) {
+        if self.scroll_max_rows == 0 {
+            return;
+        }
         let velocity_x = -(width + text_width) / SCROLL_DURATION_MS * self.speed_factor as f32;
 
         let reach_edge_time = width / velocity_x.abs();
@@ -224,7 +252,7 @@ impl DanmakwRenderer {
 
         let target_row = if let Some(row) = self.find_scroll_row(width, reach_edge_time, spacing) {
             row
-        } else if self.intensity.allows_overlay() {
+        } else if self.allows_overlay() {
             let row = self.overlay_scroll_hint % self.scroll_max_rows;
             self.overlay_scroll_hint = self.overlay_scroll_hint.wrapping_add(1);
             row
@@ -243,10 +271,7 @@ impl DanmakwRenderer {
     }
 
     fn add_topcenter_danmaku(&mut self, visual: DanmakuVisual, text_width: f32, danmaku: Danmaku) {
-        let Some(target_row) = self
-            .top_center_tracker
-            .find_row(self.intensity.allows_overlay())
-        else {
+        let Some(target_row) = self.top_center_tracker.find_row(self.allows_overlay()) else {
             return;
         };
 
@@ -262,10 +287,7 @@ impl DanmakwRenderer {
     fn add_bottomcenter_danmaku(
         &mut self, visual: DanmakuVisual, text_width: f32, danmaku: Danmaku,
     ) {
-        let Some(target_row) = self
-            .bottom_center_tracker
-            .find_row(self.intensity.allows_overlay())
-        else {
+        let Some(target_row) = self.bottom_center_tracker.find_row(self.allows_overlay()) else {
             return;
         };
 

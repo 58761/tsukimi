@@ -7,10 +7,14 @@ use gtk::{
 use mutsumi::*;
 
 mod imp {
-    use std::cell::Cell;
+    use std::cell::{
+        Cell,
+        RefCell,
+    };
 
     use gtk::{
         glib,
+        graphene,
         prelude::*,
         subclass::prelude::*,
     };
@@ -24,6 +28,8 @@ mod imp {
         pub player: glib::WeakRef<MPVPlaySink>,
 
         pub is_dragging: Cell<bool>,
+        pub heatmap: RefCell<Vec<f32>>,
+        pub show_heatmap: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -71,7 +77,52 @@ mod imp {
             ));
         }
     }
-    impl WidgetImpl for VideoScale {}
+    impl WidgetImpl for VideoScale {
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            if self.show_heatmap.get() {
+                let points = self.heatmap.borrow();
+                if points.len() >= 2 {
+                    let obj = self.obj();
+                    let width = obj.width() as f64;
+                    let height = obj.height() as f64;
+                    if width > 16.0 && height > 4.0 {
+                        let pad_x = 10.0;
+                        let draw_w = (width - pad_x * 2.0).max(1.0);
+                        let baseline_y = height * 0.55;
+                        let max_peak_h = (height * 0.45).max(4.0);
+                        let rect = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+                        let cr = snapshot.append_cairo(&rect);
+                        let step = draw_w / (points.len() - 1) as f64;
+
+                        cr.move_to(pad_x, baseline_y);
+                        for (i, &val) in points.iter().enumerate() {
+                            let x = pad_x + i as f64 * step;
+                            let y = baseline_y - f64::from(val.clamp(0.0, 1.0)) * max_peak_h;
+                            cr.line_to(x, y);
+                        }
+                        cr.line_to(pad_x + draw_w, baseline_y);
+                        cr.close_path();
+                        cr.set_source_rgba(0.68, 0.71, 0.98, 0.28);
+                        let _ = cr.fill();
+
+                        for (i, &val) in points.iter().enumerate() {
+                            let x = pad_x + i as f64 * step;
+                            let y = baseline_y - f64::from(val.clamp(0.0, 1.0)) * max_peak_h;
+                            if i == 0 {
+                                cr.move_to(x, y);
+                            } else {
+                                cr.line_to(x, y);
+                            }
+                        }
+                        cr.set_source_rgba(0.68, 0.71, 0.98, 0.65);
+                        cr.set_line_width(1.25);
+                        let _ = cr.stroke();
+                    }
+                }
+            }
+            self.parent_snapshot(snapshot);
+        }
+    }
     impl RangeImpl for VideoScale {}
     impl ScaleImpl for VideoScale {}
 
@@ -130,6 +181,22 @@ impl VideoScale {
     pub fn reset_scale(&self) {
         self.set_value(0.0);
         self.set_fill_level(0.0);
+        self.clear_danmaku_heatmap();
+    }
+
+    pub fn set_danmaku_heatmap(&self, points: Vec<f32>) {
+        self.imp().heatmap.replace(points);
+        self.queue_draw();
+    }
+
+    pub fn clear_danmaku_heatmap(&self) {
+        self.imp().heatmap.borrow_mut().clear();
+        self.queue_draw();
+    }
+
+    pub fn set_show_heatmap(&self, show: bool) {
+        self.imp().show_heatmap.set(show);
+        self.queue_draw();
     }
 
     pub fn is_dragging(&self) -> bool {

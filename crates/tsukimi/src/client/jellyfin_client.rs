@@ -137,10 +137,114 @@ impl Session {
     }
 }
 
+const IMAGE_AIMD_RECOVERY_SUCCESSES: usize = 20;
+
+struct AdaptiveConcurrencyState {
+    max_limit: usize,
+    current_limit: usize,
+    in_flight: usize,
+    consecutive_successes: usize,
+}
+
+struct AdaptiveConcurrencyLimiter {
+    state: std::sync::Mutex<AdaptiveConcurrencyState>,
+    notify: tokio::sync::Notify,
+}
+
+struct AdaptivePermit<'a> {
+    limiter: &'a AdaptiveConcurrencyLimiter,
+}
+
+impl Drop for AdaptivePermit<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.limiter.state.lock() {
+            state.in_flight = state.in_flight.saturating_sub(1);
+        }
+        self.limiter.notify.notify_one();
+    }
+}
+
+impl AdaptiveConcurrencyLimiter {
+    fn new(max_limit: usize) -> Self {
+        let max_limit = max_limit.clamp(1, 12);
+        Self {
+            state: std::sync::Mutex::new(AdaptiveConcurrencyState {
+                max_limit,
+                current_limit: max_limit,
+                in_flight: 0,
+                consecutive_successes: 0,
+            }),
+            notify: tokio::sync::Notify::new(),
+        }
+    }
+
+    async fn acquire(&self) -> AdaptivePermit<'_> {
+        loop {
+            let notified = self.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if state.in_flight < state.current_limit {
+                    state.in_flight += 1;
+                    return AdaptivePermit { limiter: self };
+                }
+            }
+            notified.await;
+        }
+    }
+
+    fn on_rate_limited(&self) -> usize {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.current_limit = (state.current_limit / 2).max(1);
+        state.consecutive_successes = 0;
+        state.current_limit
+    }
+
+    fn on_success(&self) {
+        let mut recovered = false;
+        {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.consecutive_successes += 1;
+            if state.consecutive_successes >= IMAGE_AIMD_RECOVERY_SUCCESSES
+                && state.current_limit < state.max_limit
+            {
+                state.current_limit += 1;
+                state.consecutive_successes = 0;
+                recovered = true;
+            }
+        }
+        if recovered {
+            self.notify.notify_waiters();
+        }
+    }
+
+    fn set_max_limit(&self, new_max: usize) {
+        let new_max = new_max.clamp(1, 12);
+        {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let was_at_max = state.current_limit >= state.max_limit;
+            state.max_limit = new_max;
+            if was_at_max || state.current_limit > new_max {
+                state.current_limit = new_max;
+            }
+        }
+        self.notify.notify_waiters();
+    }
+
+    #[cfg(test)]
+    fn current_limit(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .current_limit
+    }
+}
+
 pub struct JellyfinClient {
     pub session: ArcSwap<Session>,
     pub semaphore: tokio::sync::Semaphore,
-    image_semaphore: tokio::sync::Semaphore,
+    image_limiter: AdaptiveConcurrencyLimiter,
     in_flight_images: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     image_backoff_until: tokio::sync::Mutex<Option<tokio::time::Instant>>,
     pub client: Client,
@@ -206,10 +310,11 @@ fn generate_hash(s: &str) -> String {
 impl Default for JellyfinClient {
     fn default() -> Self {
         let threads = SETTINGS.threads() as usize;
+        let image_concurrency = SETTINGS.image_concurrency() as usize;
         Self {
             session: ArcSwap::from_pointee(Session::empty()),
             semaphore: tokio::sync::Semaphore::new(threads.max(1)),
-            image_semaphore: tokio::sync::Semaphore::new(threads.clamp(1, 6)),
+            image_limiter: AdaptiveConcurrencyLimiter::new(image_concurrency),
             in_flight_images: tokio::sync::Mutex::new(HashMap::new()),
             image_backoff_until: tokio::sync::Mutex::new(None),
             client: ReqClient::build(),
@@ -223,6 +328,10 @@ impl Default for JellyfinClient {
 }
 
 impl JellyfinClient {
+    pub fn set_image_concurrency(&self, concurrency: usize) {
+        self.image_limiter.set_max_limit(concurrency);
+    }
+
     pub fn session(&self) -> arc_swap::Guard<Arc<Session>> {
         self.session.load()
     }
@@ -756,7 +865,7 @@ impl JellyfinClient {
                 }
             }
 
-            let permit = self.image_semaphore.acquire().await?;
+            let permit = self.image_limiter.acquire().await;
             let request = self.prepare_request(Method::GET, &request_path, &params)?;
             let response = request
                 .send()
@@ -771,6 +880,7 @@ impl JellyfinClient {
                 || status == reqwest::StatusCode::SERVICE_UNAVAILABLE)
                 && attempt < MAX_IMAGE_RETRIES
             {
+                let new_limit = self.image_limiter.on_rate_limited();
                 let retry_after = response
                     .headers()
                     .get(reqwest::header::RETRY_AFTER)
@@ -786,7 +896,7 @@ impl JellyfinClient {
                 }
                 drop(permit);
                 warn!(
-                    "Image request rate-limited ({status}) for {request_path}, retrying in {backoff:?} (attempt {}/{MAX_IMAGE_RETRIES})",
+                    "Image request rate-limited ({status}) for {request_path}, lowered concurrency to {new_limit}, retrying in {backoff:?} (attempt {}/{MAX_IMAGE_RETRIES})",
                     attempt + 1
                 );
                 tokio::time::sleep(backoff).await;
@@ -796,6 +906,7 @@ impl JellyfinClient {
             let response = response.error_for_status()?;
             let bytes = response.bytes().await?;
             drop(permit);
+            self.image_limiter.on_success();
 
             if bytes.is_empty() {
                 bail!("Image is empty");
@@ -1785,6 +1896,30 @@ mod tests {
         assert!(b0 >= Duration::from_millis(500) && b0 <= Duration::from_millis(750));
         let b2 = compute_image_backoff(2, None);
         assert!(b2 >= Duration::from_millis(2000) && b2 <= Duration::from_millis(2250));
+    }
+
+    #[test]
+    fn test_adaptive_concurrency_limiter_aimd() {
+        let limiter = AdaptiveConcurrencyLimiter::new(6);
+        assert_eq!(limiter.current_limit(), 6);
+
+        assert_eq!(limiter.on_rate_limited(), 3);
+        assert_eq!(limiter.on_rate_limited(), 1);
+        assert_eq!(limiter.on_rate_limited(), 1);
+
+        for _ in 0..19 {
+            limiter.on_success();
+        }
+        assert_eq!(limiter.current_limit(), 1);
+
+        limiter.on_success();
+        assert_eq!(limiter.current_limit(), 2);
+
+        limiter.set_max_limit(8);
+        assert_eq!(limiter.current_limit(), 2);
+
+        limiter.set_max_limit(1);
+        assert_eq!(limiter.current_limit(), 1);
     }
 
     #[tokio::test]

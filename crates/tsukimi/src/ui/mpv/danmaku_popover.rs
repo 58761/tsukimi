@@ -21,10 +21,10 @@ use crate::ui::{
 #[boxed_type(name = "TsukimiDanmakuPopoverStatus")]
 pub enum DanmakuPopoverStatus {
     Searching,
-    Loaded(usize, String),
+    Loaded(usize, String, String),
     Loading,
     NoMatching,
-    ManualLoaded(usize, String),
+    ManualLoaded(usize, String, String),
     SecretNotExist,
     #[default]
     Idle,
@@ -35,7 +35,7 @@ pub enum DanmakuPopoverStatus {
 impl DanmakuPopoverStatus {
     pub fn title(&self) -> String {
         match self {
-            DanmakuPopoverStatus::Loaded(i, _) | DanmakuPopoverStatus::ManualLoaded(i, _) => {
+            DanmakuPopoverStatus::Loaded(i, _, _) | DanmakuPopoverStatus::ManualLoaded(i, _, _) => {
                 gettext("{count} Danmaku Loaded").replace("{count}", &i.to_string())
             }
             _ => gettext("Danmaku"),
@@ -46,8 +46,8 @@ impl DanmakuPopoverStatus {
         match self {
             DanmakuPopoverStatus::Searching => gettext("Searching"),
             DanmakuPopoverStatus::Loading => gettext("Loading"),
-            DanmakuPopoverStatus::Loaded(_, item_name)
-            | DanmakuPopoverStatus::ManualLoaded(_, item_name) => item_name.clone(),
+            DanmakuPopoverStatus::Loaded(_, item_name, _)
+            | DanmakuPopoverStatus::ManualLoaded(_, item_name, _) => item_name.clone(),
             DanmakuPopoverStatus::NoMatching => gettext("No danmaku found"),
             DanmakuPopoverStatus::SecretNotExist => {
                 gettext("This feature requires an official build")
@@ -60,9 +60,11 @@ impl DanmakuPopoverStatus {
 
     pub fn status_title(&self) -> String {
         match self {
-            DanmakuPopoverStatus::Loaded(..) => gettext("From 弹弹play开放弹幕网络 (Auto Matched)"),
-            DanmakuPopoverStatus::ManualLoaded(..) => {
-                gettext("From 弹弹play开放弹幕网络 (Manually Matched)")
+            DanmakuPopoverStatus::Loaded(_, _, source_name) => {
+                gettext("From {source} (Auto Matched)").replace("{source}", source_name)
+            }
+            DanmakuPopoverStatus::ManualLoaded(_, _, source_name) => {
+                gettext("From {source} (Manually Matched)").replace("{source}", source_name)
             }
             _ => String::new(),
         }

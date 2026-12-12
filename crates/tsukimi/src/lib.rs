@@ -38,6 +38,8 @@ const GRESOURCE_FILE: &str = "tsukimi.gresource";
 pub fn run() -> gtk::glib::ExitCode {
     Args::parse().init();
 
+    apply_saved_language();
+
     // Initialize gettext
     unsafe { setlocale(LocaleCategory::LcAll, String::new()) };
     bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8").expect("Failed to set textdomain codeset");
@@ -56,6 +58,25 @@ pub fn run() -> gtk::glib::ExitCode {
 
     let _tokio_guard = runtime().enter();
     Application::new().run_with_args::<&str>(&[])
+}
+
+fn apply_saved_language() {
+    let settings = gtk::gio::Settings::new(APP_ID);
+    let lang = settings.string("app-language");
+    let language_env = match lang.as_str() {
+        "zh_CN" => Some("zh_CN:zh"),
+        "zh_Hant" => Some("zh_Hant:zh_TW:zh"),
+        "en" => Some("C"),
+        "ja" => Some("ja_JP:ja"),
+        _ => None,
+    };
+
+    if let Some(value) = language_env {
+        // SAFETY: Called on the main thread during startup before any worker threads are spawned.
+        unsafe {
+            env::set_var("LANGUAGE", value);
+        }
+    }
 }
 
 fn register_gio_resources() {

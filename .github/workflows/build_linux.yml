@@ -56,10 +56,14 @@ jobs:
         run: |
           cargo test --package tsukimi --locked -- \
             test_parse_retry_after_and_backoff \
+            test_adaptive_concurrency_limiter_aimd \
             test_compute_target_size \
             test_downsample_bgra_dimensions_and_uniform_color \
             test_select_media_source_prefers_id_even_if_index_is_zero \
-            test_select_subtitle_stream_matches_stream_index_not_vec_position
+            test_select_subtitle_stream_matches_stream_index_not_vec_position \
+            converts_dandanplay_comment_parameters \
+            filters_blacklist_words_and_merges_duplicates \
+            computes_normalized_danmaku_heatmap
 
       - name: Build tsukimi for ${{ matrix.platform }}
         run: |

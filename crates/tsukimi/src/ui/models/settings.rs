@@ -89,6 +89,19 @@ impl Settings {
     const KEY_MPV_DANMAKU_SHADOW_OFFSET: &'static str = "mpv-danmaku-shadow-offset";
     const KEY_REC2100_PQ_ENABLED: &'static str = "is-rec2100-pq-enabled";
     const KEY_DANMAKU_CACHE_MAP: &'static str = "danmaku-cache-map";
+    const KEY_APP_LANGUAGE: &'static str = "app-language";
+    const KEY_IMAGE_CONCURRENCY: &'static str = "image-concurrency";
+    const KEY_MPV_DANMAKU_SHOW_HEATMAP: &'static str = "mpv-danmaku-show-heatmap";
+    const KEY_MPV_DANMAKU_REMEMBER_MANUAL: &'static str = "mpv-danmaku-remember-manual";
+    const KEY_MPV_DANMAKU_CH_CONVERT: &'static str = "mpv-danmaku-ch-convert";
+    const KEY_MPV_DANMAKU_WITH_RELATED: &'static str = "mpv-danmaku-with-related";
+    const KEY_MPV_DANMAKU_SCROLL_MAX_ROWS: &'static str = "mpv-danmaku-scroll-max-rows";
+    const KEY_MPV_DANMAKU_TOP_MAX_ROWS: &'static str = "mpv-danmaku-top-max-rows";
+    const KEY_MPV_DANMAKU_BOTTOM_MAX_ROWS: &'static str = "mpv-danmaku-bottom-max-rows";
+    const KEY_MPV_DANMAKU_MERGE_DUPLICATE: &'static str = "mpv-danmaku-merge-duplicate";
+    const KEY_MPV_DANMAKU_PREVENT_OVERLAP: &'static str = "mpv-danmaku-prevent-overlap";
+    const KEY_MPV_DANMAKU_BLACKLIST_WORDS: &'static str = "mpv-danmaku-blacklist-words";
+    const KEY_MPV_DANMAKU_API_SOURCES: &'static str = "mpv-danmaku-api-sources";
 
     fn bind_setting(&self, key: &str, object: &impl IsA<glib::Object>, property: &str) {
         self.bind(key, object, property).build();
@@ -146,6 +159,121 @@ impl Settings {
 
     pub fn set_danmaku_cache_map(&self, value: &str) -> Result<(), glib::BoolError> {
         self.set_string(Self::KEY_DANMAKU_CACHE_MAP, value)
+    }
+
+    pub fn app_language(&self) -> String {
+        self.string(Self::KEY_APP_LANGUAGE).to_string()
+    }
+
+    pub fn set_app_language(&self, value: &str) -> Result<(), glib::BoolError> {
+        self.set_string(Self::KEY_APP_LANGUAGE, value)
+    }
+
+    pub fn image_concurrency(&self) -> i32 {
+        self.int(Self::KEY_IMAGE_CONCURRENCY)
+    }
+
+    pub fn set_image_concurrency(&self, value: i32) -> Result<(), glib::BoolError> {
+        self.set_int(Self::KEY_IMAGE_CONCURRENCY, value)
+    }
+
+    pub fn mpv_danmaku_show_heatmap(&self) -> bool {
+        self.boolean(Self::KEY_MPV_DANMAKU_SHOW_HEATMAP)
+    }
+
+    pub fn bind_mpv_danmaku_show_heatmap(&self, object: &impl IsA<glib::Object>, property: &str) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_SHOW_HEATMAP, object, property);
+    }
+
+    pub fn mpv_danmaku_remember_manual(&self) -> bool {
+        self.boolean(Self::KEY_MPV_DANMAKU_REMEMBER_MANUAL)
+    }
+
+    pub fn bind_mpv_danmaku_remember_manual(
+        &self, object: &impl IsA<glib::Object>, property: &str,
+    ) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_REMEMBER_MANUAL, object, property);
+    }
+
+    pub fn mpv_danmaku_ch_convert(&self) -> i32 {
+        self.int(Self::KEY_MPV_DANMAKU_CH_CONVERT)
+    }
+
+    pub fn set_mpv_danmaku_ch_convert(&self, value: i32) -> Result<(), glib::BoolError> {
+        self.set_int(Self::KEY_MPV_DANMAKU_CH_CONVERT, value)
+    }
+
+    pub fn mpv_danmaku_with_related(&self) -> bool {
+        self.boolean(Self::KEY_MPV_DANMAKU_WITH_RELATED)
+    }
+
+    pub fn bind_mpv_danmaku_with_related(&self, object: &impl IsA<glib::Object>, property: &str) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_WITH_RELATED, object, property);
+    }
+
+    pub fn mpv_danmaku_scroll_max_rows(&self) -> i32 {
+        self.int(Self::KEY_MPV_DANMAKU_SCROLL_MAX_ROWS)
+    }
+
+    pub fn bind_mpv_danmaku_scroll_max_rows(
+        &self, object: &impl IsA<glib::Object>, property: &str,
+    ) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_SCROLL_MAX_ROWS, object, property);
+    }
+
+    pub fn mpv_danmaku_top_max_rows(&self) -> i32 {
+        self.int(Self::KEY_MPV_DANMAKU_TOP_MAX_ROWS)
+    }
+
+    pub fn bind_mpv_danmaku_top_max_rows(&self, object: &impl IsA<glib::Object>, property: &str) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_TOP_MAX_ROWS, object, property);
+    }
+
+    pub fn mpv_danmaku_bottom_max_rows(&self) -> i32 {
+        self.int(Self::KEY_MPV_DANMAKU_BOTTOM_MAX_ROWS)
+    }
+
+    pub fn bind_mpv_danmaku_bottom_max_rows(
+        &self, object: &impl IsA<glib::Object>, property: &str,
+    ) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_BOTTOM_MAX_ROWS, object, property);
+    }
+
+    pub fn mpv_danmaku_merge_duplicate(&self) -> bool {
+        self.boolean(Self::KEY_MPV_DANMAKU_MERGE_DUPLICATE)
+    }
+
+    pub fn bind_mpv_danmaku_merge_duplicate(
+        &self, object: &impl IsA<glib::Object>, property: &str,
+    ) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_MERGE_DUPLICATE, object, property);
+    }
+
+    pub fn mpv_danmaku_prevent_overlap(&self) -> bool {
+        self.boolean(Self::KEY_MPV_DANMAKU_PREVENT_OVERLAP)
+    }
+
+    pub fn bind_mpv_danmaku_prevent_overlap(
+        &self, object: &impl IsA<glib::Object>, property: &str,
+    ) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_PREVENT_OVERLAP, object, property);
+    }
+
+    pub fn mpv_danmaku_blacklist_words(&self) -> String {
+        self.string(Self::KEY_MPV_DANMAKU_BLACKLIST_WORDS)
+            .to_string()
+    }
+
+    pub fn set_mpv_danmaku_blacklist_words(&self, value: &str) -> Result<(), glib::BoolError> {
+        self.set_string(Self::KEY_MPV_DANMAKU_BLACKLIST_WORDS, value)
+    }
+
+    pub fn mpv_danmaku_api_sources(&self) -> String {
+        self.string(Self::KEY_MPV_DANMAKU_API_SOURCES).to_string()
+    }
+
+    pub fn set_mpv_danmaku_api_sources(&self, value: &str) -> Result<(), glib::BoolError> {
+        self.set_string(Self::KEY_MPV_DANMAKU_API_SOURCES, value)
     }
 
     pub fn is_overlay(&self) -> bool {

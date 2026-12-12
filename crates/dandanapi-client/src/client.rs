@@ -16,9 +16,21 @@ use crate::{
 
 static HEADER_GENERATOR: OnceLock<RequestHeaderGenerator> = OnceLock::new();
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct DanDanClient {
     client: reqwest::Client,
+    base_url: String,
+    use_official_auth: bool,
+}
+
+impl Default for DanDanClient {
+    fn default() -> Self {
+        Self {
+            client: reqwest::Client::new(),
+            base_url: Self::BASE_URI.to_string(),
+            use_official_auth: true,
+        }
+    }
 }
 
 impl DanDanClient {
@@ -30,7 +42,19 @@ impl DanDanClient {
     }
 
     pub fn with_client(client: reqwest::Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            base_url: Self::BASE_URI.to_string(),
+            use_official_auth: true,
+        }
+    }
+
+    pub fn for_base_url(base_url: String, use_official_auth: bool) -> Self {
+        Self {
+            client: reqwest::Client::new(),
+            base_url: base_url.trim_end_matches('/').to_string(),
+            use_official_auth,
+        }
     }
 
     pub fn instance() -> Self {
@@ -49,7 +73,14 @@ impl DanDanClient {
 impl ClientPrelude for DanDanClient {
     const BASE_URI: &'static str = "https://api.dandanplay.net";
 
+    fn base_uri(&self) -> &str {
+        &self.base_url
+    }
+
     fn headers(&self, path: &str) -> Option<reqwest::header::HeaderMap> {
+        if !self.use_official_auth {
+            return None;
+        }
         HEADER_GENERATOR
             .get()
             .map(|generator| generator.header(path))

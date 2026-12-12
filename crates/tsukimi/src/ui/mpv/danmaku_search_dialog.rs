@@ -265,6 +265,7 @@ impl DanmakuSearchDialog {
             |series_name| format!("{} - {series_name}", item.name()),
         );
         let client = self.client().clone();
+        let source_url = Some(client.source().base_url.clone());
         spawn(glib::clone!(
             #[weak(rename_to = obj)]
             self,
@@ -279,6 +280,7 @@ impl DanmakuSearchDialog {
                             &current_item,
                             &item,
                             &available_episodes,
+                            source_url,
                         ) {
                             tracing::warn!("Failed to cache manual danmaku match: {error}");
                         }

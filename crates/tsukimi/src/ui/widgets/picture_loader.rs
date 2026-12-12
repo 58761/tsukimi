@@ -36,14 +36,14 @@ use gtk::{
     glib,
 };
 
-const IMAGE_LOAD_DELAY: std::time::Duration = std::time::Duration::from_millis(80);
+const IMAGE_LOAD_DELAY: std::time::Duration = std::time::Duration::from_millis(35);
 const TEXTURE_CACHE_MAX_BYTES: usize = 128 * 1024 * 1024;
 
 static IMAGE_LOAD_SEMAPHORE: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| {
     tokio::sync::Semaphore::new(
         std::thread::available_parallelism()
-            .map(|p| p.get().clamp(2, 4))
-            .unwrap_or(2),
+            .map(|p| p.get().clamp(4, 6))
+            .unwrap_or(4),
     )
 });
 
@@ -385,6 +385,21 @@ impl PictureLoader {
             bail!("image load cancelled");
         }
 
+        let max_size = source.max_dimensions();
+
+        // Fast-path: if the image is already cached on disk, skip debounce delay immediately.
+        if matches!(&source, PictureSource::Item { .. } | PictureSource::User { .. }) {
+            let mut cached_path = crate::ui::jellyfin_cache_path().await;
+            cached_path.push(source.cache_key());
+            if cached_path.is_file() {
+                if load_token.is_cancelled() {
+                    bail!("image load cancelled");
+                }
+                return Self::load_file(gio::File::for_path(cached_path), &load_token, max_size)
+                    .await;
+            }
+        }
+
         if matches!(&source, PictureSource::Item { .. }) {
             glib::timeout_future(IMAGE_LOAD_DELAY).await;
             if load_token.is_cancelled() {
@@ -392,7 +407,6 @@ impl PictureLoader {
             }
         }
 
-        let max_size = source.max_dimensions();
         let cancel_notify = Arc::new(tokio::sync::Notify::new());
         let cancel_notify_clone = cancel_notify.clone();
         let cancel_handler = load_token.cancellable.connect_cancelled(move |_| {

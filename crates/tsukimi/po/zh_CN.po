@@ -2490,3 +2490,123 @@ msgstr ""
 
 #~ msgid "Disc 1"
 #~ msgstr "盘 1"
+
+msgid "Application Language"
+msgstr "应用语言"
+
+msgid "Restart the application to apply"
+msgstr "重启应用后生效"
+
+msgid "Follow System"
+msgstr "跟随系统"
+
+msgid "Language updated. Please restart Tsukimi to take effect."
+msgstr "语言已更新，请重启 Tsukimi 使设置生效。"
+
+msgid "Image Loading Concurrency"
+msgstr "图片加载并发数"
+
+msgid "Adaptive limit (default 6); automatically slows down on HTTP 429"
+msgstr "自适应并发上限（默认 6）；遇到 HTTP 429 时自动降速"
+
+msgid "Enable Danmaku"
+msgstr "启用弹幕"
+
+msgid "From DandanPlay API"
+msgstr "来自 DandanPlay API"
+
+msgid "Show Heatmap"
+msgstr "显示热力图"
+
+msgid "Display danmaku density curve on the progress bar"
+msgstr "在播放进度条上显示弹幕密度曲线"
+
+msgid "Remember Manual Match"
+msgstr "记忆手动匹配的弹幕"
+
+msgid "Prefer the last manually selected match for this series"
+msgstr "匹配弹幕时，优先使用该剧集最近一次手动搜索选择的匹配项"
+
+msgid "Chinese Script Conversion"
+msgstr "弹幕简繁转换"
+
+msgid "No Conversion"
+msgstr "不转换"
+
+msgid "Simplified Chinese"
+msgstr "简体中文"
+
+msgid "Traditional Chinese"
+msgstr "繁体中文"
+
+msgid "Merge Related Danmaku"
+msgstr "合并关联弹幕"
+
+msgid "Display"
+msgstr "显示"
+
+msgid "Max Scrolling Rows"
+msgstr "滚动弹幕最大行数"
+
+msgid "Max Top Fixed Rows"
+msgstr "顶部固定弹幕最大行数"
+
+msgid "Max Bottom Fixed Rows"
+msgstr "底部弹幕最大行数"
+
+msgid "Danmaku Font Size"
+msgstr "弹幕字体大小"
+
+msgid "Danmaku Speed"
+msgstr "弹幕滚动速度"
+
+msgid "Danmaku Opacity"
+msgstr "弹幕透明度"
+
+msgid "Filtering"
+msgstr "过滤"
+
+msgid "Merge Duplicate Danmaku"
+msgstr "合并重复弹幕"
+
+msgid "Prevent Danmaku Overlap"
+msgstr "防止弹幕重叠"
+
+msgid "Danmaku Blacklist Words (comma-separated)"
+msgstr "弹幕屏蔽词（英文或中文逗号分隔）"
+
+msgid "Danmaku blacklist saved"
+msgstr "弹幕屏蔽词已保存"
+
+msgid "Danmaku API"
+msgstr "弹幕 API"
+
+msgid "Add and prioritize DandanPlay-compatible API servers"
+msgstr "添加和管理兼容 DandanPlay 的弹幕 API 列表，支持排序"
+
+msgid "Add Custom Danmaku API"
+msgstr "添加自定义弹幕 API"
+
+msgid "Server Name (Optional)"
+msgstr "服务器名称（可选）"
+
+msgid "API Base URL (e.g. http://127.0.0.1:9321/token)"
+msgstr "API 地址（例如 http://127.0.0.1:9321/token）"
+
+msgid "Add Danmaku API"
+msgstr "添加弹幕 API"
+
+msgid "API URL must start with http:// or https://"
+msgstr "API 地址必须以 http:// 或 https:// 开头"
+
+msgid "Failed to save API source"
+msgstr "保存弹幕 API 失败"
+
+msgid "Danmaku API added"
+msgstr "已添加弹幕 API"
+
+msgid "From {source} (Auto Matched)"
+msgstr "来自 {source}（自动匹配）"
+
+msgid "From {source} (Manually Matched)"
+msgstr "来自 {source}（手动匹配）"

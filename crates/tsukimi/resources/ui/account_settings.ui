@@ -17,6 +17,28 @@
             <property name="title" translatable="yes">Preferred Language</property>
             <property name="description" translatable="yes">This is globally effective</property>
             <child>
+              <object class="AdwComboRow" id="app_language_comborow">
+                <property name="title" translatable="yes">Application Language</property>
+                <property name="subtitle" translatable="yes">Restart the application to apply</property>
+                <child type="prefix">
+                  <object class="GtkImage">
+                    <property name="icon-name">preferences-desktop-locale-symbolic</property>
+                  </object>
+                </child>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">Follow System</item>
+                      <item>简体中文</item>
+                      <item>繁體中文</item>
+                      <item>English</item>
+                      <item>日本語</item>
+                    </items>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
               <object class="AdwComboRow" id="preferred_audio_language_comborow">
                 <property name="title" translatable="yes">Preferred Audio Language</property>
                 <child type="prefix">
@@ -190,6 +212,21 @@
                     <property name="lower">1</property>
                     <property name="upper">16</property>
                     <property name="value">2</property>
+                    <property name="page-increment">1</property>
+                    <property name="step-increment">1</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="image_concurrency_spinrow">
+                <property name="title" translatable="yes">Image Loading Concurrency</property>
+                <property name="subtitle" translatable="yes">Adaptive limit (default 6); automatically slows down on HTTP 429</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">1</property>
+                    <property name="upper">12</property>
+                    <property name="value">6</property>
                     <property name="page-increment">1</property>
                     <property name="step-increment">1</property>
                   </object>
@@ -469,6 +506,205 @@
             <child>
               <object class="AdwSwitchRow" id="bt2020control">
                 <property name="title" translatable="yes">Rec. 2100</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesPage">
+        <property name="title" translatable="yes">Danmaku</property>
+        <property name="name">Danmaku</property>
+        <property name="icon-name">chat-message-new-symbolic</property>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Danmaku</property>
+            <child>
+              <object class="AdwSwitchRow" id="danmaku_enabled_switchrow">
+                <property name="title" translatable="yes">Enable Danmaku</property>
+                <property name="subtitle" translatable="yes">From DandanPlay API</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="danmaku_heatmap_switchrow">
+                <property name="title" translatable="yes">Show Heatmap</property>
+                <property name="subtitle" translatable="yes">Display danmaku density curve on the progress bar</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="danmaku_remember_switchrow">
+                <property name="title" translatable="yes">Remember Manual Match</property>
+                <property name="subtitle" translatable="yes">Prefer the last manually selected match for this series</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwComboRow" id="danmaku_ch_convert_comborow">
+                <property name="title" translatable="yes">Chinese Script Conversion</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">No Conversion</item>
+                      <item translatable="yes">Simplified Chinese</item>
+                      <item translatable="yes">Traditional Chinese</item>
+                    </items>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="danmaku_with_related_switchrow">
+                <property name="title" translatable="yes">Merge Related Danmaku</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Display</property>
+            <child>
+              <object class="AdwSpinRow" id="danmaku_scroll_rows_spinrow">
+                <property name="title" translatable="yes">Max Scrolling Rows</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">0</property>
+                    <property name="upper">20</property>
+                    <property name="value">5</property>
+                    <property name="page-increment">1</property>
+                    <property name="step-increment">1</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="danmaku_top_rows_spinrow">
+                <property name="title" translatable="yes">Max Top Fixed Rows</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">0</property>
+                    <property name="upper">15</property>
+                    <property name="value">5</property>
+                    <property name="page-increment">1</property>
+                    <property name="step-increment">1</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="danmaku_bottom_rows_spinrow">
+                <property name="title" translatable="yes">Max Bottom Fixed Rows</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">0</property>
+                    <property name="upper">15</property>
+                    <property name="value">3</property>
+                    <property name="page-increment">1</property>
+                    <property name="step-increment">1</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="danmaku_font_size_spinrow">
+                <property name="title" translatable="yes">Danmaku Font Size</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">10</property>
+                    <property name="upper">64</property>
+                    <property name="value">24</property>
+                    <property name="page-increment">2</property>
+                    <property name="step-increment">1</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="danmaku_speed_spinrow">
+                <property name="title" translatable="yes">Danmaku Speed</property>
+                <property name="digits">2</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">0.1</property>
+                    <property name="upper">5.0</property>
+                    <property name="value">1.0</property>
+                    <property name="page-increment">0.2</property>
+                    <property name="step-increment">0.05</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="danmaku_opacity_spinrow">
+                <property name="title" translatable="yes">Danmaku Opacity</property>
+                <property name="digits">2</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">0.1</property>
+                    <property name="upper">1.0</property>
+                    <property name="value">0.7</property>
+                    <property name="page-increment">0.05</property>
+                    <property name="step-increment">0.05</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Filtering</property>
+            <child>
+              <object class="AdwSwitchRow" id="danmaku_merge_dup_switchrow">
+                <property name="title" translatable="yes">Merge Duplicate Danmaku</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="danmaku_prevent_overlap_switchrow">
+                <property name="title" translatable="yes">Prevent Danmaku Overlap</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwEntryRow" id="danmaku_blacklist_entryrow">
+                <property name="title" translatable="yes">Danmaku Blacklist Words (comma-separated)</property>
+                <property name="show-apply-button">True</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Danmaku API</property>
+            <property name="description" translatable="yes">Add and prioritize DandanPlay-compatible API servers</property>
+            <child>
+              <object class="GtkListBox" id="danmaku_api_listbox">
+                <property name="selection-mode">none</property>
+                <style>
+                  <class name="boxed-list"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Add Custom Danmaku API</property>
+            <child>
+              <object class="AdwEntryRow" id="danmaku_api_name_entry">
+                <property name="title" translatable="yes">Server Name (Optional)</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwEntryRow" id="danmaku_api_url_entry">
+                <property name="title" translatable="yes">API Base URL (e.g. http://127.0.0.1:9321/token)</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwButtonRow" id="danmaku_api_add_button">
+                <property name="title" translatable="yes">Add Danmaku API</property>
+                <signal name="activated" handler="on_add_danmaku_api" swapped="yes"/>
+                <style>
+                  <class name="suggested-action"/>
+                </style>
               </object>
             </child>
           </object>

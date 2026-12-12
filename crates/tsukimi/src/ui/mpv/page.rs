@@ -23,8 +23,17 @@ use url::Url;
 
 use super::{
     DanmakuPopoverStatus,
+    danmaku::{
+        DanmakuFilterOptions,
+        compute_danmaku_heatmap,
+        process_danmaku,
+    },
     danmaku_cache_map::DanmakuCacheMap,
-    danmaku_client::DanmakuClient,
+    danmaku_client::{
+        DanmakuClient,
+        enabled_api_sources,
+        find_source_by_url,
+    },
     sink::MPVPlaySink,
     video_scale::VideoScale,
 };
@@ -247,6 +256,11 @@ mod imp {
         pub last_nonzero_volume: Cell<f64>,
         pub danmaku_count: Cell<usize>,
         pub danmaku_generation: Cell<u64>,
+        pub raw_danmaku: RefCell<Vec<Danmaku>>,
+        pub danmaku_item_name: RefCell<String>,
+        pub danmaku_source_name: RefCell<String>,
+        pub danmaku_manual: Cell<bool>,
+        pub duration_secs: Cell<f64>,
         pub file_loaded: Cell<bool>,
 
         pub click_state: Cell<ClickState>,
@@ -333,10 +347,14 @@ mod imp {
                 .build();
 
             self.video_scale.set_player(Some(&self.video.get()));
+            self.video_scale
+                .set_show_heatmap(SETTINGS.mpv_danmaku_show_heatmap());
 
             let obj = self.obj();
 
             self.danmaku_popover_content.set_page(&obj);
+            obj.sync_danmaku_layout_settings();
+            obj.connect_danmaku_settings();
             obj.set_popover();
 
             obj.connect_root_notify(|obj| {
@@ -450,8 +468,10 @@ impl MPVPage {
             .unwrap_or_else(|| item.name())
     }
 
-    fn auto_search_danmaku(&self, client: DanmakuClient, item: &TuItem) {
+    fn auto_search_danmaku(&self, _client: DanmakuClient, item: &TuItem) {
         if let Some(cached) = DanmakuCacheMap::load().cached_danmaku(item) {
+            let source = find_source_by_url(cached.source_url.as_deref());
+            let cached_client = DanmakuClient::for_source(source);
             spawn_g_timeout(glib::clone!(
                 #[weak(rename_to = obj)]
                 self,
@@ -460,13 +480,19 @@ impl MPVPage {
                         return;
                     }
                     if let Err(error) = obj
-                        .apply_manual_danmaku(client, cached.episode_id, cached.item_name)
+                        .apply_manual_danmaku(cached_client, cached.episode_id, cached.item_name)
                         .await
                     {
                         tracing::warn!("Failed to apply cached danmaku: {error}");
                     }
                 }
             ));
+            return;
+        }
+
+        let sources = enabled_api_sources();
+        if sources.is_empty() {
+            self.clear_danmaku(DanmakuPopoverStatus::NoMatching);
             return;
         }
 
@@ -485,6 +511,8 @@ impl MPVPage {
             episode,
             v2: true,
         };
+        let with_related = SETTINGS.mpv_danmaku_with_related();
+        let ch_convert = SETTINGS.mpv_danmaku_ch_convert();
 
         self.clear_danmaku(DanmakuPopoverStatus::Searching);
 
@@ -496,15 +524,16 @@ impl MPVPage {
                     return;
                 }
 
-                let search_client = client.clone();
-                let search_result =
-                    spawn_tokio(async move { search_client.search_episode(params).await }).await;
+                let search_result = spawn_tokio(async move {
+                    DanmakuClient::search_episode_across_sources(sources, params).await
+                })
+                .await;
 
                 if !obj.is_current_danmaku_request(generation, &item_id) {
                     return;
                 }
 
-                let (episode_id, item_name) = match search_result {
+                let (matched_source, episode_id, item_name) = match search_result {
                     Ok(Some(episode_match)) => episode_match,
                     Ok(None) => {
                         obj.clear_danmaku(DanmakuPopoverStatus::NoMatching);
@@ -521,8 +550,14 @@ impl MPVPage {
                     .danmaku_popover_content
                     .set_status(DanmakuPopoverStatus::Loading);
 
-                let comments_result =
-                    spawn_tokio(async move { client.get_comments(episode_id).await }).await;
+                let source_name = matched_source.name.clone();
+                let comment_client = DanmakuClient::for_source(matched_source);
+                let comments_result = spawn_tokio(async move {
+                    comment_client
+                        .get_comments_with_options(episode_id, with_related, ch_convert)
+                        .await
+                })
+                .await;
 
                 if !obj.is_current_danmaku_request(generation, &item_id) {
                     return;
@@ -530,7 +565,7 @@ impl MPVPage {
 
                 match comments_result {
                     Ok(Some(danmaku)) if !danmaku.is_empty() => {
-                        obj.apply_danmaku(danmaku, item_name, false)
+                        obj.apply_danmaku(danmaku, item_name, source_name, false)
                     }
                     Ok(_) => {
                         obj.clear_danmaku(DanmakuPopoverStatus::NoMatching);
@@ -562,15 +597,110 @@ impl MPVPage {
         }
     }
 
-    fn apply_danmaku(&self, danmaku: Vec<Danmaku>, item_name: String, manual: bool) {
+    fn sync_danmaku_layout_settings(&self) {
+        let danmakw = self.imp().danmakw.get();
+        danmakw.set_scroll_max_rows(SETTINGS.mpv_danmaku_scroll_max_rows().max(0) as u32);
+        danmakw.set_top_max_rows(SETTINGS.mpv_danmaku_top_max_rows().max(0) as u32);
+        danmakw.set_bottom_max_rows(SETTINGS.mpv_danmaku_bottom_max_rows().max(0) as u32);
+        danmakw.set_prevent_overlap(SETTINGS.mpv_danmaku_prevent_overlap());
+    }
+
+    fn connect_danmaku_settings(&self) {
+        SETTINGS.connect_changed(
+            Some("mpv-danmaku-show-heatmap"),
+            glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.imp()
+                        .video_scale
+                        .set_show_heatmap(SETTINGS.mpv_danmaku_show_heatmap());
+                }
+            ),
+        );
+
+        for key in [
+            "mpv-danmaku-scroll-max-rows",
+            "mpv-danmaku-top-max-rows",
+            "mpv-danmaku-bottom-max-rows",
+            "mpv-danmaku-prevent-overlap",
+        ] {
+            SETTINGS.connect_changed(
+                Some(key),
+                glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, _| {
+                        obj.sync_danmaku_layout_settings();
+                    }
+                ),
+            );
+        }
+
+        for key in ["mpv-danmaku-merge-duplicate", "mpv-danmaku-blacklist-words"] {
+            SETTINGS.connect_changed(
+                Some(key),
+                glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, _| {
+                        obj.reapply_filtered_danmaku();
+                    }
+                ),
+            );
+        }
+    }
+
+    fn current_danmaku_filter_options() -> DanmakuFilterOptions {
+        DanmakuFilterOptions {
+            merge_duplicate: SETTINGS.mpv_danmaku_merge_duplicate(),
+            blacklist_words: SETTINGS.mpv_danmaku_blacklist_words(),
+        }
+    }
+
+    fn refresh_danmaku_heatmap(&self, processed: &[Danmaku]) {
         let imp = self.imp();
-        let count = danmaku.len();
-        imp.danmakw.load_danmaku(danmaku);
+        let duration_ms = imp.duration_secs.get() * 1000.0;
+        let points = compute_danmaku_heatmap(processed, duration_ms, 100);
+        imp.video_scale.set_danmaku_heatmap(points);
+    }
+
+    fn reapply_filtered_danmaku(&self) {
+        let imp = self.imp();
+        let raw = imp.raw_danmaku.borrow().clone();
+        if raw.is_empty() {
+            return;
+        }
+        let item_name = imp.danmaku_item_name.borrow().clone();
+        let source_name = imp.danmaku_source_name.borrow().clone();
+        let manual = imp.danmaku_manual.get();
+        self.apply_processed_danmaku(raw, item_name, source_name, manual);
+    }
+
+    fn apply_danmaku(
+        &self, danmaku: Vec<Danmaku>, item_name: String, source_name: String, manual: bool,
+    ) {
+        let imp = self.imp();
+        imp.raw_danmaku.replace(danmaku.clone());
+        imp.danmaku_item_name.replace(item_name.clone());
+        imp.danmaku_source_name.replace(source_name.clone());
+        imp.danmaku_manual.set(manual);
+        self.apply_processed_danmaku(danmaku, item_name, source_name, manual);
+    }
+
+    fn apply_processed_danmaku(
+        &self, raw: Vec<Danmaku>, item_name: String, source_name: String, manual: bool,
+    ) {
+        let imp = self.imp();
+        let processed = process_danmaku(&raw, &Self::current_danmaku_filter_options());
+        self.refresh_danmaku_heatmap(&processed);
+        let count = processed.len();
+        imp.danmakw.load_danmaku(processed);
         imp.danmaku_count.set(count);
         let status = if manual {
-            DanmakuPopoverStatus::ManualLoaded(count, item_name)
+            DanmakuPopoverStatus::ManualLoaded(count, item_name, source_name)
         } else {
-            DanmakuPopoverStatus::Loaded(count, item_name)
+            DanmakuPopoverStatus::Loaded(count, item_name, source_name)
         };
         imp.danmaku_popover_content.set_status(status);
         self.update_danmaku_rendering(imp.danmaku_popover_content.enabled());
@@ -586,8 +716,15 @@ impl MPVPage {
         let generation = self.next_danmaku_generation();
         self.clear_danmaku(DanmakuPopoverStatus::Loading);
 
-        let comments_result =
-            spawn_tokio(async move { client.get_comments(episode_id).await }).await;
+        let with_related = SETTINGS.mpv_danmaku_with_related();
+        let ch_convert = SETTINGS.mpv_danmaku_ch_convert();
+        let source_name = client.source().name.clone();
+        let comments_result = spawn_tokio(async move {
+            client
+                .get_comments_with_options(episode_id, with_related, ch_convert)
+                .await
+        })
+        .await;
 
         if !self.is_current_danmaku_request(generation, &item_id) {
             anyhow::bail!("The current video changed while loading danmaku");
@@ -595,7 +732,7 @@ impl MPVPage {
 
         match comments_result {
             Ok(Some(danmaku)) if !danmaku.is_empty() => {
-                self.apply_danmaku(danmaku, item_name, true);
+                self.apply_danmaku(danmaku, item_name, source_name, true);
                 Ok(true)
             }
             Ok(_) => {
@@ -612,8 +749,10 @@ impl MPVPage {
     fn clear_danmaku(&self, status: DanmakuPopoverStatus) {
         let imp = self.imp();
         imp.danmaku_count.set(0);
+        imp.raw_danmaku.borrow_mut().clear();
         imp.danmakw.clear_danmaku();
         imp.danmakw.stop_rendering();
+        imp.video_scale.clear_danmaku_heatmap();
         imp.danmaku_popover_content.set_status(status);
     }
 
@@ -1189,12 +1328,18 @@ impl MPVPage {
 
     fn update_duration(&self, value: f64) {
         let imp = self.imp();
+        imp.duration_secs.set(value);
         let duration = format_duration(value as i64);
         let width_chars = duration.chars().count() as i32;
         imp.video_scale.set_range(0.0, value);
         imp.progress_time_label.set_width_chars(width_chars);
         imp.duration_label.set_width_chars(width_chars);
         imp.duration_label.set_text(&duration);
+        let raw = imp.raw_danmaku.borrow();
+        if !raw.is_empty() {
+            let processed = process_danmaku(&raw, &Self::current_danmaku_filter_options());
+            self.refresh_danmaku_heatmap(&processed);
+        }
     }
 
     fn speed_cb(&self, value: f64) {

@@ -328,5 +328,72 @@
       <summary>Whether the rec2100 PQ is enabled</summary>
       <default>false</default>
     </key>
+
+    <key name="app-language" type="s">
+      <summary>Application display language</summary>
+      <description>Empty string follows system locale; e.g. zh_CN, zh_Hant, en, ja</description>
+      <default>""</default>
+    </key>
+
+    <key name="image-concurrency" type="i">
+      <summary>Maximum concurrent image download requests</summary>
+      <default>6</default>
+    </key>
+
+    <key name="mpv-danmaku-show-heatmap" type="b">
+      <summary>Show danmaku density heatmap on progress bar</summary>
+      <default>true</default>
+    </key>
+
+    <key name="mpv-danmaku-remember-manual" type="b">
+      <summary>Remember manually matched danmaku per series or item</summary>
+      <default>true</default>
+    </key>
+
+    <key name="mpv-danmaku-ch-convert" type="i">
+      <summary>Danmaku Chinese script conversion</summary>
+      <description>0: No conversion, 1: Simplified Chinese, 2: Traditional Chinese</description>
+      <default>1</default>
+    </key>
+
+    <key name="mpv-danmaku-with-related" type="b">
+      <summary>Merge related third-party danmaku</summary>
+      <default>true</default>
+    </key>
+
+    <key name="mpv-danmaku-scroll-max-rows" type="i">
+      <summary>Maximum rows for scrolling danmaku (0 for automatic)</summary>
+      <default>5</default>
+    </key>
+
+    <key name="mpv-danmaku-top-max-rows" type="i">
+      <summary>Maximum rows for top fixed danmaku (0 for automatic)</summary>
+      <default>5</default>
+    </key>
+
+    <key name="mpv-danmaku-bottom-max-rows" type="i">
+      <summary>Maximum rows for bottom fixed danmaku (0 for automatic)</summary>
+      <default>3</default>
+    </key>
+
+    <key name="mpv-danmaku-merge-duplicate" type="b">
+      <summary>Merge duplicate danmaku within a short time window</summary>
+      <default>true</default>
+    </key>
+
+    <key name="mpv-danmaku-prevent-overlap" type="b">
+      <summary>Prevent danmaku from overlapping each other</summary>
+      <default>true</default>
+    </key>
+
+    <key name="mpv-danmaku-blacklist-words" type="s">
+      <summary>Comma-separated danmaku blacklist keywords</summary>
+      <default>""</default>
+    </key>
+
+    <key name="mpv-danmaku-api-sources" type="s">
+      <summary>JSON list of configured DandanPlay-compatible danmaku API sources</summary>
+      <default>'[]'</default>
+    </key>
   </schema>
 </schemalist>

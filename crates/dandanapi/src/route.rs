@@ -40,10 +40,11 @@ where
     fn into_future(self) -> Self::IntoFuture {
         async move {
             let path = self.kind.path();
+            let base = self.client.base_uri().trim_end_matches('/');
             let mut request = self
                 .client
                 .client()
-                .request(Re::METHOD, format!("{}{}", C::BASE_URI, path));
+                .request(Re::METHOD, format!("{base}{path}"));
 
             if let Some(headers) = self.client.headers(&path) {
                 request = request.headers(headers)

@@ -14,6 +14,7 @@ use crate::ui::{
 pub struct CachedDanmaku {
     pub episode_id: i64,
     pub item_name: String,
+    pub source_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,9 +24,13 @@ enum DanmakuCacheEntry {
         local_episode: u32,
         selected_episode: u32,
         episode_ids: Vec<i64>,
+        #[serde(default)]
+        source_url: Option<String>,
     },
     Item {
         episode_id: i64,
+        #[serde(default)]
+        source_url: Option<String>,
     },
 }
 
@@ -40,13 +45,17 @@ impl DanmakuCacheMap {
     }
 
     pub fn cached_danmaku(&self, item: &TuItem) -> Option<CachedDanmaku> {
+        if !SETTINGS.mpv_danmaku_remember_manual() {
+            return None;
+        }
         let entry = self.entries.get(&Self::cache_key(item)?)?;
-        let episode_id = match entry {
+        let (episode_id, source_url) = match entry {
             DanmakuCacheEntry::Series {
                 season,
                 local_episode,
                 selected_episode,
                 episode_ids,
+                source_url,
             } => {
                 if item.parent_index_number() != *season || item.index_number() == 0 {
                     return None;
@@ -57,20 +66,28 @@ impl DanmakuCacheMap {
                 if index <= 0 {
                     return None;
                 }
-                *episode_ids.get(index as usize - 1)?
+                (*episode_ids.get(index as usize - 1)?, source_url.clone())
             }
-            DanmakuCacheEntry::Item { episode_id } => *episode_id,
+            DanmakuCacheEntry::Item {
+                episode_id,
+                source_url,
+            } => (*episode_id, source_url.clone()),
         };
 
         Some(CachedDanmaku {
             episode_id,
             item_name: Self::item_name(item),
+            source_url,
         })
     }
 
     pub fn remember_manual_selection(
         &mut self, current_item: &TuItem, selected_episode: &TuItem, available_episodes: &[TuItem],
+        source_url: Option<String>,
     ) -> anyhow::Result<()> {
+        if !SETTINGS.mpv_danmaku_remember_manual() {
+            return Ok(());
+        }
         let key = Self::cache_key(current_item)
             .ok_or_else(|| anyhow::anyhow!("Current item has no stable cache key"))?;
         let selected_episode_id = Self::episode_id(selected_episode)?;
@@ -95,10 +112,12 @@ impl DanmakuCacheMap {
                 local_episode,
                 selected_episode,
                 episode_ids,
+                source_url,
             }
         } else {
             DanmakuCacheEntry::Item {
                 episode_id: selected_episode_id,
+                source_url,
             }
         };
 
